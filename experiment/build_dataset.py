@@ -41,10 +41,10 @@ de categorías. Comparar los dos es justo el error que costó 18,7 puntos
 imaginarios en la Fase 6.
 
 Uso:
-    python scripts/construir_dataset.py               # crea el conjunto
-    python scripts/construir_dataset.py --ampliar     # etiquetas nuevas -> train
-    python scripts/construir_dataset.py --nuevo-test  # jubila el test, pone uno nuevo
-    python scripts/construir_dataset.py --force       # lo regenera desde cero
+    python experiment/build_dataset.py               # crea el conjunto
+    python experiment/build_dataset.py --ampliar     # etiquetas nuevas -> train
+    python experiment/build_dataset.py --nuevo-test  # jubila el test, pone uno nuevo
+    python experiment/build_dataset.py --force       # lo regenera desde cero
 """
 
 import argparse
@@ -59,7 +59,7 @@ from sqlalchemy import select
 from mailpilot.db import SessionLocal
 from mailpilot.models import ActionProposal, Email
 
-DESTINO = Path(__file__).resolve().parents[1] / "entrenamiento" / "dataset.json"
+DESTINO = Path(__file__).resolve().parents[1] / "experiment" / "data" / "dataset.json"
 
 # Proporción que se aparta para medir. 20 % de 450 son 90 correos: pocos, pero
 # la alternativa es apartar más y quedarse sin con qué entrenar.
@@ -267,7 +267,7 @@ def nuevo_test(forzar: bool = False) -> None:
 
     if not nuevas:
         print("No hay etiquetas nuevas. Etiqueta más antes de jubilar el test:")
-        print("    python scripts/etiquetar.py --limit 100")
+        print("    python experiment/label.py --limit 100")
         return
 
     if len(nuevas) < TEST_MINIMO and not forzar:
@@ -374,7 +374,7 @@ def main() -> None:
     elif args.ampliar:
         ampliar_solo_train()
     elif DESTINO.exists() and not args.force:
-        print(f"Ya existe {DESTINO.relative_to(DESTINO.parents[1])}.")
+        print(f"Ya existe {DESTINO.relative_to(DESTINO.parents[2])}.")
         print("La partición está congelada a propósito: rehacerla movería correos")
         print("de `train` a `test` y las medidas anteriores dejarían de valer.")
         print("Si de verdad quieres rehacerla: --force")

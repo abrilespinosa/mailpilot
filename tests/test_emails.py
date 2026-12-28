@@ -12,7 +12,7 @@ from sqlalchemy.exc import DBAPIError
 
 from mailpilot.gmail import EmailData
 from mailpilot.models import AuditLog, Email
-from mailpilot.correos import upsert_emails
+from mailpilot.emails import upsert_emails
 
 pytestmark = pytest.mark.db
 
@@ -143,8 +143,8 @@ def test_postgres_rechaza_una_categoria_inventada(session):
     Python. Esta consulta SQL se salta por completo SQLAlchemy y los modelos: es
     lo que pasaría si un atacante lograra inyectar una categoría arbitraria.
 
-    Si este test empieza a fallar, la mitigación de prompt injection descrita en
-    el ADR 001 ha dejado de ser real.
+    Si este test empieza a fallar, la mitigación de prompt injection
+    ha dejado de ser real.
     """
     upsert_emails(session, [make_email("a")])
     email_id = session.execute(select(Email.id)).scalar_one()
@@ -161,7 +161,7 @@ def test_postgres_rechaza_una_categoria_inventada(session):
 
 
 def test_postgres_acepta_las_diez_categorias(session):
-    """La otra cara: las categorías legítimas del ADR 001 sí entran."""
+    """La otra cara: las categorías legítimas sí entran."""
     upsert_emails(session, [make_email("a")])
     email_id = session.execute(select(Email.id)).scalar_one()
 

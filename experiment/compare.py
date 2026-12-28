@@ -12,7 +12,7 @@ conjuntos y con la taxonomía anterior. Un número medido en otro sitio no es un
 referencia, es una anécdota.
 
 Uso:
-    python -m scripts.comparar      # como módulo: importa scripts.entrenar
+    python experiment/compare.py
 """
 
 import json
@@ -27,12 +27,12 @@ from mailpilot.db import SessionLocal
 from mailpilot.models import Email
 
 RAIZ = Path(__file__).resolve().parents[1]
-DATASET = RAIZ / "entrenamiento" / "dataset.json"
-RESULTADO = RAIZ / "entrenamiento" / "comparacion.json"
+DATASET = RAIZ / "experiment" / "data" / "dataset.json"
+RESULTADO = RAIZ / "experiment" / "data" / "comparison.json"
 
 
 def main() -> None:
-    from scripts.entrenar import cargar, construir_modelo
+    from train import cargar, construir_modelo
 
     (X_train, y_train), (X_test, y_test) = cargar()
     datos = json.loads(DATASET.read_text(encoding="utf-8"))

@@ -110,7 +110,7 @@ def get_credentials(interactivo: bool = True) -> Credentials:
             if not interactivo:
                 raise NecesitaReautenticacion(
                     "El token de Gmail ha caducado o no existe. Reautentica "
-                    "desde una terminal:  python scripts/test_auth.py"
+                    "desde una terminal:  python scripts/connect_gmail.py"
                 )
 
             if not CLIENT_SECRET_PATH.exists():

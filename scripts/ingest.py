@@ -9,7 +9,7 @@ import argparse
 
 from mailpilot.db import SessionLocal
 from mailpilot.gmail import fetch_messages, get_service, list_message_ids
-from mailpilot.correos import upsert_emails
+from mailpilot.emails import upsert_emails
 
 
 def main():

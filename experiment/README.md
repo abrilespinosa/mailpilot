@@ -10,10 +10,12 @@ y en qué*, medida sobre el mismo conjunto.
 
 | | |
 |---|---|
-| `README.md` | esto |
-| `dataset.json` | **gitignored**: contiene correos reales (remitente, asunto, snippet) |
-
-Se regenera con `python scripts/construir_dataset.py`.
+| `label.py` | 1. prepara correos para etiquetar a mano, sin opinión del modelo |
+| `build_dataset.py` | 2. separa `train` y `test` |
+| `fetch_bodies.py` | 3. trae el texto de los correos |
+| `train.py` | 4. entrena y evalúa |
+| `compare.py` | 5. lo compara con qwen3 |
+| `data/` | **gitignored**: contiene correos reales |
 
 ## De dónde salen las etiquetas
 
@@ -58,7 +60,7 @@ Estratificada y no al azar porque `social` tiene 15 ejemplos en total: una
 partición aleatoria podía dejarla con cero en `test` —y entonces no se sabría
 nada de esa categoría— o con cero en `train`, y no se aprendería en absoluto.
 
-**El archivo no se regenera solo.** `construir_dataset.py` se niega si ya
+**El archivo no se regenera solo.** `experiment/build_dataset.py` se niega si ya
 existe; hace falta `--force` a propósito. Rehacer la partición movería correos
 de `train` a `test`, y cualquier medida anterior dejaría de significar nada.
 
@@ -117,9 +119,9 @@ clásico resuelve lo fácil en microsegundos y solo se llama a qwen3 cuando duda
 
 ## Los pasos
 
-1. ~~Sacar el conjunto y congelar la partición~~ — `construir_dataset.py`
-2. ~~Baseline tonto~~ · 3. ~~TF-IDF~~ · 4. ~~Entrenar~~ · 5. ~~Evaluar~~ — `entrenar.py`
-6. ~~Comparar con qwen3~~ — `comparar.py`
+1. ~~Sacar el conjunto y congelar la partición~~ — `experiment/build_dataset.py`
+2. ~~Baseline tonto~~ · 3. ~~TF-IDF~~ · 4. ~~Entrenar~~ · 5. ~~Evaluar~~ — `experiment/train.py`
+6. ~~Comparar con qwen3~~ — `experiment/compare.py`
 
 ---
 
@@ -256,14 +258,14 @@ otro consejos de uso. El snippet trae 181 caracteres de media; el cuerpo,
 
 ## Dónde vive el cuerpo, y dónde no
 
-`entrenamiento/cuerpos.json`, gitignored, y en ningún otro sitio.
+`experiment/data/bodies.json`, gitignored, y en ningún otro sitio.
 
 - **No va a PostgreSQL.** La ingestión sigue pidiendo `format="metadata"` y la
   tabla `emails` no tiene columna de cuerpo. Esa decisión no ha cambiado.
-- **No va a git.** La carpeta entera está ignorada salvo este README, con lista
-  negra y excepción: un archivo nuevo queda fuera por defecto.
+- **No va a git.** La carpeta `data/` entera está ignorada: un archivo nuevo
+  queda fuera por defecto.
 - Es un archivo de trabajo borrable. Existe solo para no repetir 559 llamadas
-  a Gmail en cada reentrenamiento; `rm entrenamiento/cuerpos.json` y a otra
+  a Gmail en cada reentrenamiento; `rm experiment/data/bodies.json` y a otra
   cosa.
 
 **Prompt injection: aquí no aplica.** Darle el cuerpo al LLM abriría esa
@@ -355,8 +357,9 @@ entrenamiento.
 
 # Cuarta ronda (2026-08-30) — el árbitro
 
-Ver el ADR 008 para la decisión. Aquí van las dos cosas que se aprendieron
-midiendo, incluida la hipótesis que se cayó.
+El árbitro era una regla para decidir a cuál de los dos modelos creer cuando no
+coincidían. Su código ya no está: en el test siguiente no cambió ninguna
+respuesta. Aquí queda lo que se aprendió, incluida la hipótesis que se cayó.
 
 ## Lo que se esperaba (escrito ANTES de medir)
 

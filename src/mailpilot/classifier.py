@@ -52,7 +52,7 @@ class ClassificationResult(BaseModel):
 # comparar mediciones: sin esto, un número suelto no dice contra qué se midió.
 PROMPT_VERSION = "v8"
 
-# Las definiciones salen del ADR 001 y, desde el v8, del ADR 006. Si cambian
+# Las definiciones son las de `Category` en models.py (ADR 006). Si cambian
 # allí, hay que cambiarlas aquí: son la especificación que lee el modelo.
 #
 # v8, LA TAXONOMÍA CAMBIA (ADR 006). Siete categorías pasan a diez, y cada una
@@ -89,11 +89,11 @@ PROMPT_VERSION = "v8"
 #   'compras' pasa a exigir que la compra la hiciera ELLA.
 #
 # v6, tras medir test3 a ciegas (82,1%) y revisar 158 correos reales:
-# - "personal" era la peor categoría (3/7) y NO era culpa del modelo. El
-#   ADR definía personal por el REMITENTE ("una persona real escribiéndote")
+# - "personal" era la peor categoría (3/7) y NO era culpa del modelo. La
+#   especificación definía personal por el REMITENTE ("una persona real escribiéndote")
 #   y la usuaria etiqueta por el ASUNTO (su vida privada). El clasificador
-#   obedecía una especificación equivocada. Ver la revisión 2026-08-14 del
-#   ADR 001.
+#   obedecía una especificación equivocada. Se corrigió la definición
+#   el 2026-08-14.
 # - Regla 0 nueva: citas y consultas médicas son "personal" aunque las mande
 #   una empresa automáticamente. El dinero de la salud sigue en "tramites".
 # - Los correos que la usuaria se manda a sí misma dejan de ser "personal"

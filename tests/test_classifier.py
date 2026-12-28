@@ -297,7 +297,7 @@ def test_el_modelo_no_ve_las_labels_de_gmail():
     """
     Las labels son metadatos de la cuenta, no ayudan a clasificar y CATEGORY_*
     de Gmail podría sesgar al modelo hacia las categorías de Google en vez de
-    las del ADR 001.
+    las nuestras.
     """
     client = FakeOllama(respuesta_valida())
 

@@ -3,7 +3,7 @@ Propuestas: qué categoría se propone para cada correo y qué decide la usuaria
 
 Nada de aquí toca Gmail. Una propuesta es solo una fila en la base de datos
 esperando a que la usuaria decida. Decidir tampoco escribe en Gmail: deja
-pedida la etiqueta en la cola (cola_gmail.py), y quien escribe de verdad es
+pedida la etiqueta en la cola (gmail_queue.py), y quien escribe de verdad es
 `gmail_actions.ejecutar`, a través de un único endpoint: `POST /actions/execute`.
 """
 
@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from mailpilot.cola_gmail import encolar_etiqueta
+from mailpilot.gmail_queue import encolar_etiqueta
 from mailpilot.models import (
     ActionProposal,
     AuditLog,

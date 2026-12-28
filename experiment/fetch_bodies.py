@@ -14,7 +14,7 @@ otro lleva consejos de uso. La señal existe, pero está en el cuerpo.
 
 DÓNDE SE GUARDA, Y DÓNDE NO
 ---------------------------
-En `entrenamiento/cuerpos.json`, y en ningún otro sitio.
+En `experiment/data/bodies.json`, y en ningún otro sitio.
 
 - **NO va a PostgreSQL.** La ingestión sigue pidiendo `format="metadata"`, y
   esa decisión no cambia: el contenido de los correos no se persiste en la base
@@ -25,7 +25,7 @@ En `entrenamiento/cuerpos.json`, y en ningún otro sitio.
 Existe solo para no repetir 559 llamadas a Gmail en cada reentrenamiento. Si
 prefieres que no quede nada en disco, bórralo al terminar:
 
-    rm entrenamiento/cuerpos.json
+    rm experiment/data/bodies.json
 
 PROMPT INJECTION: AQUÍ NO APLICA
 --------------------------------
@@ -35,8 +35,8 @@ TF-IDF no lee instrucciones, cuenta palabras. Un correo que diga "ignora tus
 reglas" solo aporta las palabras «ignora» y «reglas» a un vector.
 
 Uso:
-    python scripts/traer_cuerpos.py
-    python scripts/traer_cuerpos.py --force   # vuelve a pedirlos todos
+    python experiment/fetch_bodies.py
+    python experiment/fetch_bodies.py --force   # vuelve a pedirlos todos
 """
 
 import argparse
@@ -48,8 +48,8 @@ from mailpilot.gmail import fetch_body, get_service
 from mailpilot.models import Email
 
 RAIZ = Path(__file__).resolve().parents[1]
-DATASET = RAIZ / "entrenamiento" / "dataset.json"
-CUERPOS = RAIZ / "entrenamiento" / "cuerpos.json"
+DATASET = RAIZ / "experiment" / "data" / "dataset.json"
+CUERPOS = RAIZ / "experiment" / "data" / "bodies.json"
 
 # Los primeros caracteres bastan y sobran. El principio del correo es donde
 # está lo que decide —"haz clic para verificar" frente a "esto es lo que puedes
@@ -63,7 +63,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if not DATASET.exists():
-        raise SystemExit("Falta el conjunto. Ejecuta: python scripts/construir_dataset.py")
+        raise SystemExit("Falta el conjunto. Ejecuta: python experiment/build_dataset.py")
 
     datos = json.loads(DATASET.read_text(encoding="utf-8"))
     ids = [f["email_id"] for f in datos["train"] + datos["test"]]

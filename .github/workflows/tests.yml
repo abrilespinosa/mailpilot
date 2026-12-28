@@ -59,7 +59,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      # Instalación de verdad, no un apaño de sys.path (ADR 005). Si esto
+      # Instalación de verdad, no un apaño de sys.path. Si esto
       # funciona, el paquete está bien empaquetado; si no, es que el
       # pyproject.toml está mal y hay que enterarse aquí.
       - name: Instalar el paquete

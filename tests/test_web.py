@@ -24,9 +24,9 @@ from mailpilot.models import (
     GmailActionType,
     ProposalStatus,
 )
-from mailpilot.correos import save_classification, upsert_emails
-from mailpilot.propuestas import decidir_propuesta, generar_propuestas
-from tests.test_repository import make_email
+from mailpilot.emails import save_classification, upsert_emails
+from mailpilot.proposals import decidir_propuesta, generar_propuestas
+from tests.test_emails import make_email
 
 pytestmark = pytest.mark.db
 

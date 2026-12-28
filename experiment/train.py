@@ -22,8 +22,8 @@ Sin el suelo, un 60 % no dice nada. Sin el listón, un 70 % parece un éxito
 cuando sería un retroceso.
 
 Uso:
-    python scripts/entrenar.py
-    python scripts/entrenar.py --guardar   # deja el modelo en disco
+    python experiment/train.py
+    python experiment/train.py --guardar   # deja el modelo en disco
 """
 
 import argparse
@@ -44,9 +44,9 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
 
 RAIZ = Path(__file__).resolve().parents[1]
-DATASET = RAIZ / "entrenamiento" / "dataset.json"
-MODELO = RAIZ / "entrenamiento" / "modelo.joblib"
-CUERPOS = RAIZ / "entrenamiento" / "cuerpos.json"
+DATASET = RAIZ / "experiment" / "data" / "dataset.json"
+MODELO = RAIZ / "experiment" / "data" / "modelo.joblib"
+CUERPOS = RAIZ / "experiment" / "data" / "bodies.json"
 
 # Columnas del array que se le pasa al ColumnTransformer.
 DOMINIO, REMITENTE, TEXTO, CUERPO = 0, 1, 2, 3
@@ -54,7 +54,7 @@ DOMINIO, REMITENTE, TEXTO, CUERPO = 0, 1, 2, 3
 
 def cargar():
     if not DATASET.exists():
-        raise SystemExit("Falta el conjunto. Ejecuta: python scripts/construir_dataset.py")
+        raise SystemExit("Falta el conjunto. Ejecuta: python experiment/build_dataset.py")
 
     datos = json.loads(DATASET.read_text(encoding="utf-8"))
 

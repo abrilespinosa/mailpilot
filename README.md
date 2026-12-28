@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source srcset="src/mailpilot/static/logo-oscuro.png" media="(prefers-color-scheme: dark)">
-    <img src="src/mailpilot/static/logo.png" alt="MailPilot" width="380">
+    <source srcset="src/mailpilot/static/logo-dark.svg" media="(prefers-color-scheme: dark)">
+    <img src="src/mailpilot/static/logo.svg" alt="MailPilot" width="380">
   </picture>
 </p>
 
@@ -10,12 +10,8 @@
     <img src="https://github.com/abrilespinosa/mailpilot/actions/workflows/tests.yml/badge.svg" alt="tests">
   </a>
   <img src="https://img.shields.io/badge/python-3.14-blue" alt="Python 3.14">
-  <img src="https://img.shields.io/badge/tests-224-brightgreen" alt="224 tests">
+  <img src="https://img.shields.io/badge/tests-202-brightgreen" alt="202 tests">
   <img src="https://img.shields.io/badge/AI-100%25%20local-8A2BE2" alt="AI 100% local">
-</p>
-
-<p align="center">
-  <b>English</b> · <a href="README.es.md">Español</a>
 </p>
 
 ---
@@ -134,9 +130,8 @@ never opens a browser. They run on every push.
 
 ## Try it in one minute, with no Gmail account
 
-![The MailPilot dashboard: the model proposes "compras" for a medical appointment at 0.95
-confidence, the person corrects it to "personal", and the classified view keeps both
-answers](docs/demo.gif)
+![The MailPilot dashboard: a list of mails, with the open one showing its ten
+categories](docs/dashboard.png)
 
 ```bash
 python scripts/seed_demo.py
@@ -146,7 +141,7 @@ DATABASE_URL="$(grep -m1 '^DATABASE_URL' .env | cut -d= -f2-)_demo" uvicorn mail
 Ten invented mails, no credentials and no model download. It writes to
 `<your_database>_demo`, so it cannot touch real mail.
 
-Watch the first card. The model's reasoning is sound — *a confirmation with a date, a time
+Open `/?ciego=0` to see what the model proposed, and watch the first card. The model's reasoning is sound — *a confirmation with a date, a time
 and a link to manage it* — and its answer is wrong anyway, at **0.95 confidence**. **Two
 proposals are deliberately wrong**, because a demo where the AI is always right never shows
 why the human step exists. One mail carries a `<script>` tag in its subject, so you can
@@ -260,8 +255,8 @@ has to be **understood** — `personal` ("is there a person behind this?") and `
 
 Only 9 of 91 mails defeat both. Something that always picked the right one would reach
 **90.1 %**, against 73.6 % for the better one alone. That is a measured argument for a
-hybrid, not a guess — and it is what
-[ADR 008](docs/decisions/008-el-arbitro-cede-por-categoria.md) went on to build.
+hybrid, not a guess. I built one, a rule for when to trust qwen3 over the
+trained model, and it changed zero answers on the next test set. It has been removed.
 
 ---
 
@@ -293,7 +288,7 @@ backwards generalisation, not future performance — and measuring the latter me
 out mail that has not arrived yet.
 
 *Full experiment log, including two hypotheses that turned out false:*
-[`entrenamiento/README.md`](entrenamiento/README.md).
+[`experiment/README.md`](experiment/README.md).
 
 ---
 
@@ -305,7 +300,6 @@ out mail that has not arrived yet.
 - [x] **Phase 9** — Real Gmail actions: label, archive, trash, restore
 - [x] **Phases 10-11** — Ten categories with checkable questions · background loading
 - [x] **Phase 12** — A trained classifier, measured against the LLM
-- [x] **A referee** between the two models: cedes by category, not by confidence
 - [ ] **Next** — auto-approving the high-confidence third of the inbox (98.6 % accurate on
       mail the model never saw) · observability · full Docker
 
@@ -333,7 +327,7 @@ folder is excluded from the repository.
 ### Use
 
 ```bash
-python scripts/test_auth.py            # verify OAuth
+python scripts/connect_gmail.py            # verify OAuth
 python scripts/ingest.py --limit 80    # Gmail -> PostgreSQL
 
 uvicorn mailpilot.api:app --reload
@@ -364,23 +358,25 @@ SQLite the tests would pass while production broke — the worst thing a test ca
 ## Layout
 
 ```
-src/mailpilot/
+experiment/         the data and the model: labelling, dataset, training, comparison
+  README.md         the experiment log
+  data/             real mail, never versioned
+src/mailpilot/      the application
   auth.py           OAuth credentials (the only module touching credentials/)
   gmail.py          reading the Gmail API
   gmail_actions.py  the ONLY module that writes to Gmail
   db.py             engine and sessions
   models.py         five tables + the closed enums
   schemas.py        API schemas, deliberately separate from the DB models
-  correos.py        storing mail and its classifications
-  propuestas.py     proposals and what the user decides
-  cola_gmail.py     changes requested but not yet applied to Gmail
+  emails.py        storing mail and its classifications
+  proposals.py     proposals and what the user decides
+  gmail_queue.py     changes requested but not yet applied to Gmail
   classifier.py     classification with Ollama
   jobs.py           the background batch behind the "load mail" button
   api.py            FastAPI: the JSON API, the only write path
   web.py            dashboard: GET routes only, HTML only
-scripts/            manual tools, including the training scripts
-entrenamiento/      the experiment log (the data itself is not versioned)
-docs/decisions/     ADRs
+scripts/            connect Gmail, ingest from the terminal, seed the demo
+docs/               roadmap and architecture decisions
 ```
 
 **API schemas are kept separate from database models on purpose.** Adding a column to a
@@ -407,8 +403,6 @@ table does not publish it over HTTP: exposing a field is an explicit decision.
 In [`docs/decisions/`](docs/decisions/), each with context, rejected alternatives and
 consequences.
 
-- [**ADR 001** — Classification categories](docs/decisions/001-categorias-de-clasificacion.md)
-  — why a closed enum. *Superseded by ADR 006.*
 - [**ADR 002** — Trashing is not correcting](docs/decisions/002-tirar-no-es-corregir.md)
   — why "this is promociones" and "I'm throwing this away" are separate decisions. Merging
   them would have raised measured accuracy 3.3 points by deleting 42 % of the sample.
@@ -418,16 +412,11 @@ consequences.
 - [**ADR 004** — Classifying archives](docs/decisions/004-clasificar-archiva.md)
   — removing INBOX is what archiving means in Gmail, and how the removable-label rule was
   narrowed rather than widened to allow it.
-- [**ADR 005** — An installable package](docs/decisions/005-paquete-instalable.md)
-  — why `src` was dropped from pytest's path: leaving it in would let the tests pass with a
-  broken install.
 - [**ADR 006** — Ten categories](docs/decisions/006-diez-categorias.md)
   — defining each category by a question with a checkable answer instead of a topic.
 - [**ADR 007** — Training my own classifier](docs/decisions/007-entrenar-un-clasificador-propio.md)
   — why another prompt was the wrong move, and why 371 existing labels were thrown away
   rather than reused.
-- [**ADR 008** — The referee cedes by category](docs/decisions/008-el-arbitro-cede-por-categoria.md)
-  — the confidence threshold that looked obvious, failed, and was worth writing down anyway.
 
 ---
 

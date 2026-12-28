@@ -24,12 +24,12 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from mailpilot.cola_gmail import contar_acciones
-from mailpilot.correos import contar_en_papelera, emails_en_papelera
+from mailpilot.gmail_queue import contar_acciones
+from mailpilot.emails import contar_en_papelera, emails_en_papelera
 from mailpilot.db import get_session
 from mailpilot.gmail_actions import nombre_de_etiqueta
 from mailpilot.models import Category
-from mailpilot.propuestas import (
+from mailpilot.proposals import (
     contar_clasificadas,
     estadisticas,
     propuestas_clasificadas,

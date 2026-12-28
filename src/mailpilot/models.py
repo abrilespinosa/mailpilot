@@ -8,7 +8,8 @@ GmailAction (qué se hace sobre Gmail) y AuditLog (qué pasó de verdad).
 ActionProposal y GmailAction están separadas a propósito: clasificar y tirar
 son dos ejes independientes. Ver docs/decisions/002-tirar-no-es-corregir.md.
 
-Las categorías están definidas en docs/decisions/001-categorias-de-clasificacion.md
+Las categorías están definidas en `Category`, aquí abajo. Por qué son diez:
+docs/decisions/006-diez-categorias.md
 """
 
 import enum
@@ -41,7 +42,9 @@ class Base(DeclarativeBase):
 #
 # Estos enums son la mitigación de prompt injection, no solo tipos de dato.
 # El LLM únicamente puede devolver uno de estos valores; cualquier otra cosa
-# se descarta antes de llegar aquí. Ver ADR 001.
+# se descarta antes de llegar aquí. Y como PostgreSQL tiene la misma lista en un
+# tipo ENUM propio, tampoco entra por un script o un INSERT a mano que se salte
+# este código.
 # ---------------------------------------------------------------------------
 
 
@@ -69,7 +72,8 @@ class Category(str, enum.Enum):
     significaba a la vez "boletín al que me suscribí" y "no sé", el modelo lo
     usaba de salida de emergencia y nadie podía distinguir una cosa de la otra.
 
-    Historia: `tramites` se llamaba `banco` hasta 2026-08-13 (ADR 001).
+    Historia: `tramites` se llamaba `banco` hasta 2026-08-13: ya
+    contenía ayudas del Ministerio y el Bono Cultural, que no son de un banco.
     `empleo` se llamaba `trabajo` hasta 2026-08-17, y el nombre mentía: de sus
     80 correos, 75 eran de portales de empleo y ninguno era trabajo real.
     """

@@ -16,8 +16,8 @@ from mailpilot.models import (
     ProposalStatus,
     ProposedAction,
 )
-from mailpilot.correos import save_classification, upsert_emails
-from mailpilot.propuestas import (
+from mailpilot.emails import save_classification, upsert_emails
+from mailpilot.proposals import (
     PropuestaNoDecidida,
     PropuestaYaDecidida,
     decidir_propuesta,
@@ -25,7 +25,7 @@ from mailpilot.propuestas import (
     propuestas_pendientes,
     rectificar_decision,
 )
-from tests.test_repository import make_email
+from tests.test_emails import make_email
 
 pytestmark = pytest.mark.db
 

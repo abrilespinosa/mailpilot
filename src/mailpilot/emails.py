@@ -4,8 +4,8 @@ Guardar correos y sus clasificaciones en la base de datos.
 Es el principio del recorrido: gmail.py trae los correos y este módulo los
 guarda. No sabe hablar con Gmail, y gmail.py no sabe hablar con PostgreSQL.
 
-Lo que viene después está en propuestas.py (qué decide la usuaria) y en
-cola_gmail.py (qué hay que cambiar en Gmail).
+Lo que viene después está en proposals.py (qué decide la usuaria) y en
+gmail_queue.py (qué hay que cambiar en Gmail).
 """
 
 from dataclasses import asdict

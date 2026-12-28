@@ -317,7 +317,7 @@ async function aplicarEnGmail(boton) {
       // para y se dice qué hacer en vez de reintentar en bucle.
       if (respuesta.status === 503) {
         const { detail } = await respuesta.json();
-        boton.textContent = detail || "Reautentica: python scripts/test_auth.py";
+        boton.textContent = detail || "Reautentica: python scripts/connect_gmail.py";
         return;
       }
 

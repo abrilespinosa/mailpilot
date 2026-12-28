@@ -20,7 +20,7 @@ from mailpilot import jobs
 from mailpilot.api import app, get_session
 from mailpilot.auth import NecesitaReautenticacion
 from mailpilot.classifier import ClassificationResult
-from tests.test_repository import make_email
+from tests.test_emails import make_email
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def test_un_token_caducado_sale_como_503_con_instrucciones(client, monkeypatch):
     def caducado(*args, **kwargs):
         raise NecesitaReautenticacion(
             "El token de Gmail ha caducado o no existe. Reautentica "
-            "desde una terminal:  python scripts/test_auth.py"
+            "desde una terminal:  python scripts/connect_gmail.py"
         )
 
     monkeypatch.setattr("mailpilot.api.get_service", caducado)
@@ -70,7 +70,7 @@ def test_un_token_caducado_sale_como_503_con_instrucciones(client, monkeypatch):
 
     assert respuesta.status_code == 503
     assert "Reautentica" in respuesta.json()["detail"]
-    assert "scripts/test_auth.py" in respuesta.json()["detail"]
+    assert "scripts/connect_gmail.py" in respuesta.json()["detail"]
 
 
 def test_no_deja_arrancar_dos_cargas_a_la_vez(client, monkeypatch):

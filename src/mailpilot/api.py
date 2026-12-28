@@ -30,15 +30,15 @@ from mailpilot.models import (
     GmailActionType,
     ProposalStatus,
 )
-from mailpilot.cola_gmail import (
+from mailpilot.gmail_queue import (
     acciones_pendientes,
     cancelar_papelera,
     contar_pendientes,
     encolar_accion,
     pedir_recuperacion,
 )
-from mailpilot.correos import sincronizar_papelera
-from mailpilot.propuestas import (
+from mailpilot.emails import sincronizar_papelera
+from mailpilot.proposals import (
     PropuestaNoDecidida,
     PropuestaYaDecidida,
     decidir_propuesta,
