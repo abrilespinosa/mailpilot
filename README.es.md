@@ -334,8 +334,6 @@ Console. La carpeta está excluida del repositorio.
 ```bash
 python scripts/test_auth.py            # verificar OAuth
 python scripts/ingest.py --limit 80    # Gmail -> PostgreSQL
-python scripts/classify.py             # clasificar
-python scripts/propose.py              # generar propuestas
 
 uvicorn mailpilot.api:app --reload
 ```

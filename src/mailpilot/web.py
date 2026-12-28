@@ -115,8 +115,7 @@ def dashboard(
     sacadas inflan el acierto medido, que es exactamente el error que costó 18,7
     puntos en la Fase 6.
 
-    En modo ciego cada clic es una etiqueta sin anclar, comparable con las que
-    salieron de `build_labels.py`. La decisión se guarda igual (`category`
+    En modo ciego cada clic es una etiqueta sin anclar. La decisión se guarda igual (`category`
     conserva lo que dijo el modelo, `final_category` lo que elegiste), así que
     la comparación se puede hacer después sin haberla visto antes.
     """

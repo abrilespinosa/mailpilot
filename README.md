@@ -335,8 +335,6 @@ folder is excluded from the repository.
 ```bash
 python scripts/test_auth.py            # verify OAuth
 python scripts/ingest.py --limit 80    # Gmail -> PostgreSQL
-python scripts/classify.py             # classify
-python scripts/propose.py              # generate proposals
 
 uvicorn mailpilot.api:app --reload
 ```

@@ -38,8 +38,7 @@ from mailpilot.repository import (
 )
 
 # Tope por pulsación. No es una limitación técnica: es que un lote más grande
-# tarda tanto que deja de ser "cargar correos" y pasa a ser un proceso nocturno,
-# y para eso ya está `scripts/classify.py`.
+# tarda tanto que deja de ser "cargar correos" y pasa a ser un proceso nocturno.
 MAXIMO_POR_TANDA = 100
 
 # El estado del único trabajo que puede haber a la vez.

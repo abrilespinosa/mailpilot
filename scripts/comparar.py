@@ -12,7 +12,7 @@ conjuntos y con la taxonomía anterior. Un número medido en otro sitio no es un
 referencia, es una anécdota.
 
 Uso:
-    python scripts/comparar.py
+    python -m scripts.comparar      # como módulo: importa scripts.entrenar
 """
 
 import json
