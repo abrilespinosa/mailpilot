@@ -17,8 +17,6 @@ from googleapiclient.errors import HttpError
 from mailpilot import auth, gmail_actions
 from mailpilot.models import (
     AuditLog,
-    Category,
-    GmailAction,
     GmailActionStatus,
     GmailActionType,
 )

@@ -2,25 +2,12 @@
 
 Todo lo que haya en esta carpeta se sirve tal cual en `/static/<archivo>`.
 
-## Nombres que la plantilla reconoce sola
+## Las imágenes
 
-Si existe el archivo, se usa. Si no, la página funciona igual sin él: no hay
-imágenes rotas ni huecos.
-
-| archivo | dónde sale | tamaño recomendado |
-|---|---|---|
-| `logo.*` | arriba a la izquierda, junto al nombre escrito | solo el símbolo, fondo transparente |
-| `logo-oscuro.*` | lo mismo, con el sistema en modo oscuro | igual, en un azul más claro |
-| `favicon.*` | la pestaña del navegador | 32×32 o 64×64 |
-
-Extensiones aceptadas, por orden de preferencia: `svg`, `png`, `webp`, `jpg`,
-`jpeg`, `gif`. Un `svg` se ve nítido en cualquier pantalla y suele pesar menos.
-
-No hace falta reiniciar uvicorn al añadir una imagen: la plantilla la busca en
-cada petición. Basta con recargar la página.
-
-Los `.png` de antes del rediseño siguen aquí (los usan los README), pero la
-página usa los `.svg`, que van primero.
+- `logo.svg` y `logo-oscuro.svg`: el sobre de la cabecera, en claro y en oscuro.
+- `favicon.svg`: el icono de la pestaña.
+- `logo.png` y `logo-oscuro.png`: los usan los README, no la página.
+- `favicon.png` y `marca/`: los originales de antes del rediseño.
 
 ## Los archivos de la página
 

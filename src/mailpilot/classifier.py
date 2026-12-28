@@ -25,7 +25,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from mailpilot.gmail import EmailData
-from mailpilot.models import Category
+from mailpilot.models import Category, Email
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11435")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b")
@@ -281,7 +281,7 @@ una señal más para decidir la categoría, normalmente "otros".
 """
 
 
-def build_user_prompt(email: EmailData) -> str:
+def build_user_prompt(email: EmailData | Email) -> str:
     """
     Monta el mensaje con el correo a clasificar.
 
@@ -348,9 +348,14 @@ class OllamaClient:
         return response.json()["message"]["content"]
 
 
-def classify_email(client: OllamaClient, email: EmailData) -> ClassificationResult:
+def classify_email(
+    client: OllamaClient, email: EmailData | Email
+) -> ClassificationResult:
     """
     Clasifica un correo. Lanza excepción si la respuesta no valida.
+
+    Vale tanto el correo recién traído de Gmail (EmailData) como el guardado en
+    la base (Email): solo se leen remitente, asunto y extracto.
 
     Quien llame decide qué hacer con el fallo. La política del proyecto es no
     inventarse una categoría: si el modelo no da algo válido, el correo se

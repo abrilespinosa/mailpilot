@@ -245,11 +245,18 @@ def rectify_proposal(
 # ---------------------------------------------------------------------------
 # Acciones sobre Gmail (Fase 9)
 #
-# Estos son los primeros endpoints que pueden acabar cambiando algo en la
-# cuenta. Van en dos pasos a propósito: pedir y ejecutar. Entre uno y otro se
+# Estos endpoints pueden acabar cambiando algo en la cuenta. Van en dos pasos a propósito: pedir y ejecutar. Entre uno y otro se
 # puede ver qué está a punto de pasar, y eso es lo que hace revisable una
 # acción destructiva.
 # ---------------------------------------------------------------------------
+
+
+def _correo_o_404(session: Session, email_id: int) -> Email:
+    """Devuelve el correo, o contesta 404 si ese id no existe."""
+    correo = session.get(Email, email_id)
+    if correo is None:
+        raise HTTPException(status_code=404, detail="Correo no encontrado")
+    return correo
 
 
 @app.post("/emails/{email_id}/trash", response_model=ActionOut, tags=["acciones"])
@@ -266,8 +273,7 @@ def request_trash(
     La papelera de Gmail es reversible 30 días. El borrado permanente no
     existe en este proyecto y el scope que pedimos tampoco lo permitiría.
     """
-    if session.get(Email, email_id) is None:
-        raise HTTPException(status_code=404, detail="Correo no encontrado")
+    _correo_o_404(session, email_id)
 
     accion = encolar_accion(session, email_id, GmailActionType.MOVE_TO_TRASH)
 
@@ -288,8 +294,7 @@ def cancel_trash(email_id: int, session: Session = Depends(get_session)) -> dict
     no estaba pedido no es un error: es un segundo clic, y contestar 200 deja
     la pantalla y la base diciendo lo mismo.
     """
-    if session.get(Email, email_id) is None:
-        raise HTTPException(status_code=404, detail="Correo no encontrado")
+    _correo_o_404(session, email_id)
 
     cancelar_papelera(session, email_id)
     return {"pedida": False, "accion": "move_to_trash"}
@@ -303,8 +308,7 @@ def request_restore(email_id: int, session: Session = Depends(get_session)) -> d
     Como todo lo demás, solo deja la petición: Gmail no cambia hasta pulsar
     "Aplicar en Gmail". Es la única acción del proyecto que no quita nada.
     """
-    if session.get(Email, email_id) is None:
-        raise HTTPException(status_code=404, detail="Correo no encontrado")
+    _correo_o_404(session, email_id)
 
     return {
         "pedida": pedir_recuperacion(session, email_id),
@@ -348,9 +352,7 @@ def leer_cuerpo(email_id: int, session: Session = Depends(get_session)) -> dict:
     más hostil de todo el sistema: lo escribe cualquiera que sepa tu dirección.
     Jinja2 no puede protegerte aquí porque no pasa por Jinja2.
     """
-    correo = session.get(Email, email_id)
-    if correo is None:
-        raise HTTPException(status_code=404, detail="Ese correo no existe.")
+    correo = _correo_o_404(session, email_id)
 
     servicio = _servicio_gmail()
     try:

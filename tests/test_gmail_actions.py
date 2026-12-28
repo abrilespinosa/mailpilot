@@ -19,7 +19,6 @@ from mailpilot.models import (
     GmailActionStatus,
     GmailActionType,
     ProposalStatus,
-    ProposedAction,
 )
 from mailpilot.cola_gmail import cancelar_papelera
 from mailpilot.correos import save_classification, upsert_emails
@@ -127,7 +126,7 @@ def test_nunca_quita_una_etiqueta_que_no_sea_suya(session):
     """
     LA REGLA QUE NO SE PUEDE ROMPER.
 
-    MailPilot puede quitar sus propias etiquetas —las siete del enum— porque
+    MailPilot puede quitar sus propias etiquetas —las diez del enum— porque
     las decisiones cambian y un correo no puede acabar con dos. Lo que no puede
     tocar es nada más: ni las etiquetas de la usuaria ni las de Gmail.
 

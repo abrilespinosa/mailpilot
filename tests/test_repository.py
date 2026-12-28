@@ -160,7 +160,7 @@ def test_postgres_rechaza_una_categoria_inventada(session):
         )
 
 
-def test_postgres_acepta_las_siete_categorias(session):
+def test_postgres_acepta_las_diez_categorias(session):
     """La otra cara: las categorías legítimas del ADR 001 sí entran."""
     upsert_emails(session, [make_email("a")])
     email_id = session.execute(select(Email.id)).scalar_one()

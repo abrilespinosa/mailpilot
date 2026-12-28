@@ -77,7 +77,7 @@ flowchart LR
 ```
 
 **Se leen solo metadatos** (`format=metadata`): asunto, remitente, extracto, fecha y
-etiquetas. El cuerpo no se descarga, y lo que no se descarga no se puede filtrar.
+etiquetas. El cuerpo no se guarda en la base de datos: solo se pide cuando hace falta.
 
 **La persistencia es idempotente**: `INSERT ... ON CONFLICT` sobre el id de Gmail.
 Reingerir mil veces deja las mismas filas.
@@ -371,7 +371,9 @@ src/mailpilot/
   db.py             motor y sesiones
   models.py         cinco tablas + los enums cerrados
   schemas.py        esquemas de la API, separados de los modelos a propósito
-  repository.py     persistencia, propuestas y decisiones
+  correos.py        guardar correos y sus clasificaciones
+  propuestas.py     las propuestas y lo que decide la usuaria
+  cola_gmail.py     cambios pedidos y aún sin aplicar en Gmail
   classifier.py     clasificación con Ollama
   jobs.py           la tanda de fondo del botón de cargar correos
   api.py            FastAPI: la API JSON, único camino de escritura
@@ -383,13 +385,13 @@ docs/decisions/     ADRs
 
 **Los esquemas de la API están separados de los modelos de base de datos a propósito.** Así
 añadir una columna a una tabla no la publica sola por HTTP: exponer un campo es una
-decisión explícita, y un test fija el conjunto exacto de campos que devuelve el listado.
+decisión explícita.
 
 ---
 
 ## Seguridad y privacidad
 
-- El contenido de los correos **no sale de la máquina**, y **no se descarga el cuerpo**:
+- El contenido de los correos **no sale de la máquina**, y **el cuerpo no se guarda en la base de datos**:
   solo asunto, remitente y extracto.
 - Credenciales, `.env` y datos de evaluación excluidos del repositorio, con el historial
   auditado antes de hacerlo público.

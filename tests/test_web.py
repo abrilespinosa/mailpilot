@@ -95,7 +95,7 @@ def test_marca_la_categoria_que_propuso_el_modelo(client, session):
 
     assert 'class="chip propuesta-actual"' in html
     assert 'data-categoria="empleo"' in html
-    # Están las siete opciones, no solo la propuesta: corregir es un clic.
+    # Están las diez opciones, no solo la propuesta: corregir es un clic.
     for categoria in Category:
         assert f'data-categoria="{categoria.value}"' in html
 
@@ -168,7 +168,7 @@ def test_el_modo_ciego_oculta_lo_que_dijo_el_modelo(client, session):
 
 def test_el_modo_ciego_sigue_dejando_decidir(client, session):
     """
-    Se oculta la pista visual, no la funcionalidad: los siete botones siguen
+    Se oculta la pista visual, no la funcionalidad: los diez botones siguen
     ahí y el navegador sigue sabiendo si tu clic es aprobar o corregir.
     """
     propuesta_lista(session, categoria=Category.EMPLEO)

@@ -83,7 +83,7 @@ flowchart LR
 ```
 
 **Only metadata is read** (`format=metadata`): subject, sender, preview, date and labels.
-The body is never downloaded, and what is not downloaded cannot leak.
+The body is never stored in the database: it is fetched only when asked for.
 
 **Persistence is idempotent**: `INSERT ... ON CONFLICT` on the Gmail id. Re-ingesting a
 thousand times leaves the same rows.
@@ -371,7 +371,9 @@ src/mailpilot/
   db.py             engine and sessions
   models.py         five tables + the closed enums
   schemas.py        API schemas, deliberately separate from the DB models
-  repository.py     persistence, proposals and decisions
+  correos.py        storing mail and its classifications
+  propuestas.py     proposals and what the user decides
+  cola_gmail.py     changes requested but not yet applied to Gmail
   classifier.py     classification with Ollama
   jobs.py           the background batch behind the "load mail" button
   api.py            FastAPI: the JSON API, the only write path
@@ -382,14 +384,13 @@ docs/decisions/     ADRs
 ```
 
 **API schemas are kept separate from database models on purpose.** Adding a column to a
-table does not publish it over HTTP: exposing a field is an explicit decision, and a test
-pins the exact set of fields the listing returns.
+table does not publish it over HTTP: exposing a field is an explicit decision.
 
 ---
 
 ## Security and privacy
 
-- Mail content **never leaves the machine**, and **the body is never downloaded**: only
+- Mail content **never leaves the machine**, and **the body is never stored in the database**: only
   subject, sender and preview.
 - Credentials, `.env` and evaluation data are excluded from the repository, and the history
   was audited before making it public.

@@ -5,8 +5,6 @@ Aquí se prueba el principio central del proyecto: la IA propone, la usuaria
 decide, y queda registro de en qué se equivocó el modelo.
 """
 
-from datetime import datetime, timezone
-
 import pytest
 from sqlalchemy import select
 

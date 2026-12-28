@@ -24,7 +24,6 @@ from sklearn.metrics import accuracy_score, classification_report
 
 from mailpilot.classifier import PROMPT_VERSION, OllamaClient, classify_email
 from mailpilot.db import SessionLocal
-from mailpilot.gmail import EmailData
 from mailpilot.models import Email
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -55,19 +54,9 @@ def main() -> None:
     with SessionLocal() as session:
         for numero, fila in enumerate(datos["test"], start=1):
             correo = session.get(Email, fila["email_id"])
-            datos_correo = EmailData(
-                gmail_message_id=correo.gmail_message_id,
-                gmail_thread_id=correo.gmail_thread_id,
-                subject=correo.subject,
-                sender=correo.sender,
-                snippet=correo.snippet,
-                received_at=correo.received_at,
-                raw_labels=correo.raw_labels,
-            )
-
             inicio = time.perf_counter()
             try:
-                resultado = classify_email(cliente, datos_correo)
+                resultado = classify_email(cliente, correo)
                 pred_llm.append(resultado.category.value)
             except Exception:
                 # Un fallo del modelo cuenta como fallo, no se descarta: si se

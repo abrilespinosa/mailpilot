@@ -12,7 +12,7 @@ LO QUE NO HACE, Y POR QUÉ IMPORTA
   Google, la impone este módulo más el test que lo vigila. Ver ADR 003.
 - **No borra permanentemente.** Eso sí lo impide Google: `messages.delete`
   exige el scope `https://mail.google.com/`, que no pedimos.
-- **No toca tus etiquetas.** Solo puede quitar las siete suyas e INBOX, que es
+- **No toca tus etiquetas.** Solo puede quitar las diez suyas e INBOX, que es
   la lista blanca cerrada `QUITABLES`. Nunca las tuyas, nunca UNREAD, nunca
   STARRED. Y no borra ninguna etiqueta de la cuenta, solo las despega de un
   mensaje.
@@ -198,8 +198,8 @@ def aplicar_etiqueta(
 
     LA REGLA QUE NO SE PUEDE ROMPER
     -------------------------------
-    `removeLabelIds` solo puede contener etiquetas de `QUITABLES`: las siete
-    nuestras y INBOX. Nunca las de la usuaria, nunca UNREAD (marcaría como
+    `removeLabelIds` solo puede contener etiquetas de `QUITABLES`: las diez
+    nuestras e INBOX. Nunca las de la usuaria, nunca UNREAD (marcaría como
     leído lo que no has leído), nunca STARRED (borraría tus destacados).
 
     Antes esa regla era un comentario y la lista la construía quien llamaba.
@@ -277,91 +277,99 @@ def ejecutar(session: Session, service, accion: GmailAction, cache=None) -> Gmai
     if accion.status is not GmailActionStatus.PENDING:
         return accion
 
-    email = accion.email
-
     try:
-        if accion.action is GmailActionType.APPLY_LABEL:
-            categoria = _categoria_a_aplicar(accion)
-            nombre = nombre_de_etiqueta(categoria)
-            if cache is None:
-                cache = etiquetas_existentes(service)
-            label_id = asegurar_etiqueta(service, nombre, cache)
-            aplicar_etiqueta(service, email.gmail_message_id, label_id, cache)
-            # `archivado` se escribe en el audit log a propósito: el valor del
-            # enum se llama `apply_label` y no dice que además saque el correo
-            # de Recibidos. Auditar no debería depender de leerse el código.
-            detalle = {"etiqueta": nombre, "archivado": True}
-        elif accion.action is GmailActionType.RESTORE_FROM_TRASH:
-            # Solo vuelve a Recibidos si estaba ahí antes de que lo tiraran.
-            # `raw_labels` es la foto de justo antes: un correo tirado
-            # desaparece de la ingestión, así que nunca se sobrescribió.
-            volvia = "INBOX" in (email.raw_labels or [])
-            restaurar_de_papelera(service, email.gmail_message_id, volvia)
-            email.en_papelera = False
-            detalle = {"recuperado": True, "a_recibidos": volvia}
-
-        else:
-            mover_a_papelera(service, email.gmail_message_id)
-            # El estado actual se marca aquí mismo para que la pestaña de
-            # papelera lo refleje sin esperar a una sincronización.
-            email.en_papelera = True
-            detalle = {"papelera": True, "reversible_dias": 30}
-
+        detalle = _hacer_en_gmail(service, accion, cache)
     except Exception as error:
-        descripcion = f"{type(error).__name__}: {error}"
-        accion.intentos += 1
-
-        # PASAJERO: la fila se queda PENDING y se reintenta sola en la
-        # siguiente tanda. Antes todo error acababa en `failed`, así que un
-        # simple 429 —garantizado al mandar miles de acciones— mataba la acción
-        # para siempre y solo se arreglaba a mano en SQL.
-        if _es_pasajero(error) and accion.intentos < MAX_INTENTOS:
-            accion.detail = {
-                "ultimo_error": descripcion,
-                "intentos": accion.intentos,
-                "pasajero": True,
-            }
-            session.add(
-                AuditLog(
-                    email_id=accion.email_id,
-                    action_proposal_id=accion.action_proposal_id,
-                    event_type="gmail_action_reintentable",
-                    detail={"accion": accion.action.value, **accion.detail},
-                )
-            )
-            session.commit()
-            # Se avisa hacia arriba para que la tanda pare en vez de seguir
-            # dándole a Gmail, que es lo que convierte un 429 en veinte.
-            raise ErrorPasajero(descripcion) from error
-
-        accion.status = GmailActionStatus.FAILED
-        accion.detail = {"error": descripcion, "intentos": accion.intentos}
-        session.add(
-            AuditLog(
-                email_id=accion.email_id,
-                action_proposal_id=accion.action_proposal_id,
-                event_type="gmail_action_failed",
-                detail={"accion": accion.action.value, **accion.detail},
-            )
-        )
-        session.commit()
-        return accion
+        return _registrar_fallo(session, accion, error)
 
     accion.status = GmailActionStatus.EXECUTED
     accion.detail = detalle
     accion.executed_at = datetime.now(timezone.utc)
+    _auditar(session, accion, "gmail_action_executed")
+    session.commit()
 
+    return accion
+
+
+def _hacer_en_gmail(service, accion: GmailAction, cache: dict[str, str] | None) -> dict:
+    """
+    Llama a Gmail según el tipo de acción y devuelve qué se hizo.
+
+    Es el único sitio que decide qué llamada corresponde a cada acción. Si
+    Gmail falla, la excepción sube tal cual y la trata `ejecutar`.
+    """
+    email = accion.email
+
+    if accion.action is GmailActionType.APPLY_LABEL:
+        nombre = nombre_de_etiqueta(_categoria_a_aplicar(accion))
+        if cache is None:
+            cache = etiquetas_existentes(service)
+        label_id = asegurar_etiqueta(service, nombre, cache)
+        aplicar_etiqueta(service, email.gmail_message_id, label_id, cache)
+        # `archivado` se escribe en el audit log a propósito: el valor del
+        # enum se llama `apply_label` y no dice que además saque el correo
+        # de Recibidos. Auditar no debería depender de leerse el código.
+        return {"etiqueta": nombre, "archivado": True}
+
+    if accion.action is GmailActionType.RESTORE_FROM_TRASH:
+        # Solo vuelve a Recibidos si estaba ahí antes de que lo tiraran.
+        # `raw_labels` es la foto de justo antes: un correo tirado
+        # desaparece de la ingestión, así que nunca se sobrescribió.
+        volvia = "INBOX" in (email.raw_labels or [])
+        restaurar_de_papelera(service, email.gmail_message_id, volvia)
+        email.en_papelera = False
+        return {"recuperado": True, "a_recibidos": volvia}
+
+    mover_a_papelera(service, email.gmail_message_id)
+    # El estado actual se marca aquí mismo para que la pestaña de
+    # papelera lo refleje sin esperar a una sincronización.
+    email.en_papelera = True
+    return {"papelera": True, "reversible_dias": 30}
+
+
+def _registrar_fallo(
+    session: Session, accion: GmailAction, error: Exception
+) -> GmailAction:
+    """
+    Decide si el fallo es pasajero o definitivo, y lo deja escrito.
+
+    PASAJERO: la fila se queda PENDING y se reintenta sola en la siguiente
+    tanda. Antes todo error acababa en `failed`, así que un simple 429
+    —garantizado al mandar miles de acciones— mataba la acción para siempre y
+    solo se arreglaba a mano en SQL.
+    """
+    descripcion = f"{type(error).__name__}: {error}"
+    accion.intentos += 1
+
+    if _es_pasajero(error) and accion.intentos < MAX_INTENTOS:
+        accion.detail = {
+            "ultimo_error": descripcion,
+            "intentos": accion.intentos,
+            "pasajero": True,
+        }
+        _auditar(session, accion, "gmail_action_reintentable")
+        session.commit()
+        # Se avisa hacia arriba para que la tanda pare en vez de seguir
+        # dándole a Gmail, que es lo que convierte un 429 en veinte.
+        raise ErrorPasajero(descripcion) from error
+
+    accion.status = GmailActionStatus.FAILED
+    accion.detail = {"error": descripcion, "intentos": accion.intentos}
+    _auditar(session, accion, "gmail_action_failed")
+    session.commit()
+    return accion
+
+
+def _auditar(session: Session, accion: GmailAction, evento: str) -> None:
+    """Apunta en el audit log lo que acaba de pasar con esta acción."""
     session.add(
         AuditLog(
             email_id=accion.email_id,
             action_proposal_id=accion.action_proposal_id,
-            event_type="gmail_action_executed",
-            detail={"accion": accion.action.value, **detalle},
+            event_type=evento,
+            detail={"accion": accion.action.value, **accion.detail},
         )
     )
-    session.commit()
-
-    return accion
 
 
 def _categoria_a_aplicar(accion: GmailAction) -> Category:

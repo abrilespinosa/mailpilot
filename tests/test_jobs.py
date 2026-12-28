@@ -10,12 +10,17 @@ hacer daño si nadie lo vigila:
 3. Morirse en silencio y dejar la barra girando para siempre.
 """
 
+from contextlib import nullcontext
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from mailpilot import jobs
 from mailpilot.api import app, get_session
 from mailpilot.auth import NecesitaReautenticacion
+from mailpilot.classifier import ClassificationResult
+from tests.test_repository import make_email
 
 
 @pytest.fixture
@@ -35,8 +40,7 @@ def estado_limpio():
     """
     yield
     jobs._estado.update(
-        estado="inactivo", hechos=0, total=0, nuevos=0, mensaje="",
-        empezado=None, segundos_por_correo=None,
+        estado="inactivo", hechos=0, total=0, mensaje="", segundos_por_correo=None
     )
 
 
@@ -126,6 +130,48 @@ def test_un_fallo_en_el_fondo_llega_a_la_pantalla(monkeypatch):
     assert estado["estado"] == "error"
     assert "Gmail no contesta" in estado["mensaje"]
     assert estado["ocupado"] is False
+
+
+def cargar_dos_correos(session, monkeypatch, clasificar):
+    """Lanza una carga de dos correos con Gmail y el modelo de mentira."""
+    monkeypatch.setattr(jobs, "SessionLocal", lambda: nullcontext(session))
+    monkeypatch.setattr(jobs, "list_message_ids", lambda *a, **k: ["a", "b"])
+    monkeypatch.setattr(
+        jobs, "fetch_messages", lambda *a: [make_email("a"), make_email("b")]
+    )
+    monkeypatch.setattr(jobs, "classify_email", clasificar)
+
+    jobs.cargar_y_clasificar(service=object(), limite=10)
+    return jobs.estado_actual()
+
+
+def test_con_ollama_apagado_no_finge_que_ha_ido_bien(session, monkeypatch):
+    """
+    Pasó de verdad: los 100 correos fallaban uno a uno, la barra llegaba al
+    100 % y la pantalla decía "0 correos listos para revisar".
+    """
+    def apagado(*args):
+        raise httpx.ConnectError("connection refused")
+
+    estado = cargar_dos_correos(session, monkeypatch, apagado)
+
+    assert estado["estado"] == "error"
+    assert "Ollama está apagado" in estado["mensaje"]
+
+
+def test_un_correo_que_falla_no_para_la_carga_pero_se_cuenta(session, monkeypatch):
+    def falla_el_primero(cliente, correo):
+        if correo.gmail_message_id == "a":
+            raise ValueError("respuesta que no valida")
+        return ClassificationResult(category="avisos", confidence=0.9, reasoning="x")
+
+    estado = cargar_dos_correos(session, monkeypatch, falla_el_primero)
+
+    assert estado["estado"] == "terminado"
+    assert estado["hechos"] == 2
+    assert estado["mensaje"] == (
+        "Correos listos para revisar: 1. Sin clasificar por un fallo: 1."
+    )
 
 
 def test_el_tope_por_tanda_es_de_cien(client, monkeypatch):

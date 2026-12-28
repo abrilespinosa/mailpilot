@@ -25,17 +25,24 @@ de tener el problema.
 
 import threading
 import time
-from datetime import datetime, timezone
+
+import httpx
 
 from mailpilot.classifier import OllamaClient, classify_email
 from mailpilot.db import SessionLocal
-from mailpilot.gmail import EmailData, fetch_messages, list_message_ids
+from mailpilot.gmail import fetch_messages, list_message_ids
 from mailpilot.correos import emails_sin_clasificar, save_classification, upsert_emails
 from mailpilot.propuestas import generar_propuestas
 
 # Tope por pulsación. No es una limitación técnica: es que un lote más grande
 # tarda tanto que deja de ser "cargar correos" y pasa a ser un proceso nocturno.
 MAXIMO_POR_TANDA = 100
+
+OLLAMA_APAGADO = (
+    "Ollama está apagado. Arráncalo desde una terminal:  "
+    "OLLAMA_HOST=127.0.0.1:11435 "
+    "/Applications/Ollama.app/Contents/Resources/ollama serve"
+)
 
 # El estado del único trabajo que puede haber a la vez.
 #
@@ -46,9 +53,7 @@ _estado: dict = {
     "estado": "inactivo",  # inactivo | trayendo | clasificando | terminado | error
     "hechos": 0,
     "total": 0,
-    "nuevos": 0,
     "mensaje": "",
-    "empezado": None,
     "segundos_por_correo": None,
 }
 
@@ -99,69 +104,20 @@ def cargar_y_clasificar(service, limite: int = MAXIMO_POR_TANDA) -> None:
     Pidiéndolo antes, el token caducado sale como un 503 con instrucciones.
     """
     try:
-        _actualizar(
-            estado="trayendo",
-            hechos=0,
-            total=0,
-            nuevos=0,
-            mensaje="Preguntando a Gmail…",
-            empezado=datetime.now(timezone.utc).isoformat(),
-            segundos_por_correo=None,
-        )
-
-        ids = list_message_ids(service, limit=limite)
-        correos = fetch_messages(service, ids)
-
+        _traer_correos(service, limite)
+        fallidos = _clasificar_pendientes(OllamaClient(), limite)
         with SessionLocal() as session:
-            nuevos, _ = upsert_emails(session, correos)
-
-        _actualizar(nuevos=nuevos, mensaje=f"{nuevos} correos nuevos. Clasificando…")
-
-        # Se clasifica lo que esté sin clasificar, no solo lo recién traído. Si
-        # una tanda anterior se cortó a medias, esta la termina en vez de dejar
-        # correos huérfanos que no aparecen en ninguna pantalla.
-        cliente = OllamaClient()
-        with SessionLocal() as session:
-            pendientes = emails_sin_clasificar(session, limit=limite)
-            _actualizar(estado="clasificando", total=len(pendientes))
-
-            tiempos: list[float] = []
-            for correo in pendientes:
-                inicio = time.perf_counter()
-                try:
-                    resultado = classify_email(cliente, _a_emaildata(correo))
-                except Exception:
-                    # Un correo que el modelo no digiere no puede parar la
-                    # tanda. Se salta y se cuenta como hecho: si no, la barra
-                    # se quedaría clavada para siempre.
-                    _actualizar(hechos=_estado["hechos"] + 1)
-                    continue
-
-                save_classification(
-                    session,
-                    email_id=correo.id,
-                    category=resultado.category,
-                    confidence=resultado.confidence,
-                    reasoning=resultado.reasoning,
-                    model_used=cliente.model,
-                )
-
-                tiempos.append(time.perf_counter() - inicio)
-                _actualizar(
-                    hechos=_estado["hechos"] + 1,
-                    # La media de los últimos diez, no de todos: el primero
-                    # incluye cargar el modelo en memoria y desvía la
-                    # estimación durante el resto de la tanda.
-                    segundos_por_correo=sum(tiempos[-10:]) / len(tiempos[-10:]),
-                )
-
             creadas = generar_propuestas(session, limit=limite)
 
-        _actualizar(
-            estado="terminado",
-            mensaje=f"{creadas} correos listos para revisar.",
-            segundos_por_correo=None,
-        )
+        mensaje = f"Correos listos para revisar: {creadas}."
+        if fallidos:
+            mensaje += f" Sin clasificar por un fallo: {fallidos}."
+        _actualizar(estado="terminado", mensaje=mensaje, segundos_por_correo=None)
+
+    except httpx.ConnectError:
+        # Sin Ollama fallarían TODOS los correos. Saltárselos uno a uno haría
+        # llegar la barra al 100 % como si hubiera ido bien.
+        _actualizar(estado="error", mensaje=OLLAMA_APAGADO, segundos_por_correo=None)
 
     except Exception as error:  # noqa: BLE001
         # Cualquier fallo tiene que llegar a la pantalla. Un hilo de fondo que
@@ -174,14 +130,69 @@ def cargar_y_clasificar(service, limite: int = MAXIMO_POR_TANDA) -> None:
         )
 
 
-def _a_emaildata(correo) -> EmailData:
-    """El clasificador trabaja con EmailData, no con el modelo de SQLAlchemy."""
-    return EmailData(
-        gmail_message_id=correo.gmail_message_id,
-        gmail_thread_id=correo.gmail_thread_id,
-        subject=correo.subject,
-        sender=correo.sender,
-        snippet=correo.snippet,
-        received_at=correo.received_at,
-        raw_labels=correo.raw_labels,
+def _traer_correos(service, limite: int) -> None:
+    """Paso 1: baja de Gmail los correos más recientes y los guarda."""
+    _actualizar(
+        estado="trayendo",
+        hechos=0,
+        total=0,
+        mensaje="Preguntando a Gmail…",
+        segundos_por_correo=None,
     )
+    ids = list_message_ids(service, limit=limite)
+    correos = fetch_messages(service, ids)
+
+    with SessionLocal() as session:
+        nuevos, _ = upsert_emails(session, correos)
+
+    _actualizar(mensaje=f"{nuevos} correos nuevos. Clasificando…")
+
+
+def _clasificar_pendientes(cliente: OllamaClient, limite: int) -> int:
+    """
+    Paso 2: clasifica los correos sin clasificar. Devuelve cuántos fallaron.
+
+    Se clasifica lo que esté sin clasificar, no solo lo recién traído. Si una
+    tanda anterior se cortó a medias, esta la termina en vez de dejar correos
+    huérfanos que no aparecen en ninguna pantalla.
+    """
+    fallidos = 0
+    tiempos: list[float] = []
+
+    with SessionLocal() as session:
+        pendientes = emails_sin_clasificar(session, limit=limite)
+        _actualizar(estado="clasificando", total=len(pendientes))
+
+        for hechos, correo in enumerate(pendientes, start=1):
+            inicio = time.perf_counter()
+            try:
+                resultado = classify_email(cliente, correo)
+            except httpx.ConnectError:
+                raise   # Ollama está apagado: no tiene sentido seguir
+            except Exception:
+                # Un correo que el modelo no digiere no puede parar la tanda.
+                # Se salta y se cuenta como hecho: si no, la barra se quedaría
+                # clavada para siempre.
+                fallidos += 1
+                _actualizar(hechos=hechos)
+                continue
+
+            save_classification(
+                session,
+                email_id=correo.id,
+                category=resultado.category,
+                confidence=resultado.confidence,
+                reasoning=resultado.reasoning,
+                model_used=cliente.model,
+            )
+
+            tiempos.append(time.perf_counter() - inicio)
+            # La media de los últimos diez, no de todos: el primero incluye
+            # cargar el modelo en memoria y desvía la estimación durante el
+            # resto de la tanda.
+            ultimos = tiempos[-10:]
+            _actualizar(
+                hechos=hechos, segundos_por_correo=sum(ultimos) / len(ultimos)
+            )
+
+    return fallidos
