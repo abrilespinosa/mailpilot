@@ -30,12 +30,8 @@ from datetime import datetime, timezone
 from mailpilot.classifier import OllamaClient, classify_email
 from mailpilot.db import SessionLocal
 from mailpilot.gmail import EmailData, fetch_messages, list_message_ids
-from mailpilot.repository import (
-    emails_sin_clasificar,
-    generar_propuestas,
-    save_classification,
-    upsert_emails,
-)
+from mailpilot.correos import emails_sin_clasificar, save_classification, upsert_emails
+from mailpilot.propuestas import generar_propuestas
 
 # Tope por pulsación. No es una limitación técnica: es que un lote más grande
 # tarda tanto que deja de ser "cargar correos" y pasa a ser un proceso nocturno.

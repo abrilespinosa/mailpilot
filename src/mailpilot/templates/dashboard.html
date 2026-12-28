@@ -27,7 +27,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MailPilot — revisar propuestas</title>
-  {% if favicon %}<link rel="icon" href="{{ favicon }}">{% endif %}
+  <link rel="icon" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/dashboard.css">
   <script src="/static/dashboard.js" defer></script>
 </head>
@@ -36,28 +36,16 @@
 <body data-ciego="{{ '1' if ciego else '0' }}">
 <header class="cabecera">
   <div class="ancho">
-  {# El logo solo se pinta si el archivo existe (ver web.buscar_asset). Sin
-     imagen queda el título en texto: nada de iconos rotos.
-
-     Va DENTRO del h1, no al lado, por dos motivos: el título de la página
-     sigue siendo uno solo para un lector de pantalla, y la imagen y el
-     nombre se mueven juntos.
-
-     <picture> cambia de archivo según el tema del sistema sin una línea de
-     JavaScript. Hace falta porque el logo claro lleva el texto en marino y
-     sobre el fondo oscuro no se leería.
+  {# <picture> cambia de archivo según el tema del sistema sin una línea de
+     JavaScript: sobre el fondo oscuro hace falta un azul más claro.
 
      logo.svg es solo el sobre, sin letras. Por eso el nombre va escrito al
      lado y el alt está vacío: si no, un lector de pantalla lo diría dos veces. #}
     <h1 class="marca">
-      {% if logo %}
-        <picture>
-          {% if logo_oscuro %}
-            <source srcset="{{ logo_oscuro }}" media="(prefers-color-scheme: dark)">
-          {% endif %}
-          <img src="{{ logo }}" alt="">
-        </picture>
-      {% endif %}
+      <picture>
+        <source srcset="/static/logo-oscuro.svg" media="(prefers-color-scheme: dark)">
+        <img src="/static/logo.svg" alt="">
+      </picture>
       MailPilot
     </h1>
 
@@ -100,17 +88,6 @@
       </p>
     {% endif %}
   </div>
-
-  {# Decisiones tomadas antes de que existiera el eje de acciones. Sin este
-     botón habría que volver a pulsar correo por correo algo ya decidido. #}
-  {% if sin_aplicar and not ciego %}
-    <div class="nota">
-      <span>
-        <b>{{ sin_aplicar }}</b> decisiones tuyas todavía no tienen etiqueta en Gmail.
-      </span>
-      <button class="boton" id="recuperar">Preparar las {{ sin_aplicar }}</button>
-    </div>
-  {% endif %}
 
   {% if acciones.fallidas %}
     <p class="nota fallo">
@@ -321,7 +298,7 @@
           <a href="/clasificados?offset={{ offset + limit }}&limit={{ limit }}">Siguientes</a>
         {% endif %}
       </p>
-    {% elif total > mostrando %}
+    {% elif total > propuestas|length %}
       <!-- Aparece solo cuando no queda nada por resolver en la pantalla. Es un
            botón y no una recarga automática a propósito: recargar sola te
            quitaría de delante tarjetas que quizá ibas a corregir. -->

@@ -12,7 +12,7 @@ from sqlalchemy.exc import DBAPIError
 
 from mailpilot.gmail import EmailData
 from mailpilot.models import AuditLog, Email
-from mailpilot.repository import upsert_emails
+from mailpilot.correos import upsert_emails
 
 pytestmark = pytest.mark.db
 

@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 
 from mailpilot.db import SessionLocal
 from mailpilot.models import ActionProposal, Email, ProposalStatus
-from mailpilot.repository import crear_propuestas_en_blanco
+from mailpilot.propuestas import crear_propuestas_en_blanco
 
 
 def main() -> None:

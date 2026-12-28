@@ -21,13 +21,9 @@ from mailpilot.models import (
     ProposalStatus,
     ProposedAction,
 )
-from mailpilot.repository import (
-    cancelar_papelera,
-    decidir_propuesta,
-    generar_propuestas,
-    save_classification,
-    upsert_emails,
-)
+from mailpilot.cola_gmail import cancelar_papelera
+from mailpilot.correos import save_classification, upsert_emails
+from mailpilot.propuestas import decidir_propuesta, generar_propuestas
 from tests.fakes import FakeLabels, FakeWritableMessages, FakeWritableService
 from tests.test_repository import make_email
 
@@ -357,12 +353,12 @@ def test_de_la_decision_a_gmail(session, service):
     email, propuesta = preparar_decidida(
         session, categoria=Category.PROMOCIONES, elegida=Category.EMPLEO
     )
-    from mailpilot.repository import encolar_accion
+    from mailpilot.cola_gmail import encolar_accion
 
     # Aprobar/corregir ya encoló la etiqueta; la papelera la pide ella aparte.
     encolar_accion(session, email.id, GmailActionType.MOVE_TO_TRASH)
 
-    from mailpilot.repository import acciones_pendientes
+    from mailpilot.cola_gmail import acciones_pendientes
 
     pendientes = acciones_pendientes(session)
     assert len(pendientes) == 2
@@ -376,9 +372,7 @@ def test_de_la_decision_a_gmail(session, service):
 
     # Lo tirado NO desaparece del cálculo del acierto: sigue siendo una
     # corrección del modelo, esté en la papelera o no (ADR 002).
-    from mailpilot.repository import correcciones
-
-    assert len(correcciones(session)) == 1
+    assert propuesta.status is ProposalStatus.MODIFIED
 
 
 def test_tirar_un_correo_no_cambia_las_estadisticas_de_acierto(session, service):
@@ -389,7 +383,8 @@ def test_tirar_un_correo_no_cambia_las_estadisticas_de_acierto(session, service)
     es que los dos ejes se han mezclado. Aquí se comprueba que tirar un correo
     deja el acierto exactamente igual.
     """
-    from mailpilot.repository import encolar_accion, estadisticas
+    from mailpilot.cola_gmail import encolar_accion
+    from mailpilot.propuestas import estadisticas
 
     email, _ = preparar_decidida(session)
     antes = estadisticas(session)
@@ -461,7 +456,7 @@ def test_recuperar_devuelve_tambien_su_categoria(session, service):
     aplicara la etiqueta: sin esto reaparecería sin clasificar, aunque la
     decisión llevara semanas guardada.
     """
-    from mailpilot.repository import acciones_pendientes, pedir_recuperacion
+    from mailpilot.cola_gmail import acciones_pendientes, pedir_recuperacion
 
     email, propuesta = preparar_decidida(
         session, categoria=Category.PROMOCIONES, elegida=Category.EMPLEO
@@ -501,7 +496,7 @@ def test_recuperar_deja_el_correo_en_recibidos_pese_a_que_etiquetar_archiva(
     Se ejecutan por `id`, así que la etiqueta va PRIMERO y la recuperación
     después. El gesto más reciente es el que manda.
     """
-    from mailpilot.repository import acciones_pendientes, pedir_recuperacion
+    from mailpilot.cola_gmail import acciones_pendientes, pedir_recuperacion
 
     email, propuesta = preparar_decidida(session)
     for a in session.execute(select(GmailAction)).scalars().all():
@@ -528,7 +523,7 @@ def test_recuperar_deja_el_correo_en_recibidos_pese_a_que_etiquetar_archiva(
 
 
 def test_pedir_recuperacion_dos_veces_no_duplica(session):
-    from mailpilot.repository import pedir_recuperacion
+    from mailpilot.cola_gmail import pedir_recuperacion
 
     email, _ = preparar_decidida(session)
     email.en_papelera = True

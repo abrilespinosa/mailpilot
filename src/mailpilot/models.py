@@ -386,10 +386,10 @@ class GmailAction(Base):
     perfectamente clasificados.
 
     La prueba de que hacía falta separarlos es concreta. Metiendo la papelera
-    en `ActionProposal`, las funciones `estadisticas()` y `correcciones()`
-    necesitarían un `WHERE proposed_action = 'categorize'` para no contar lo
-    tirado. El ADR 002 dejó dicho que tener que tocarlas era exactamente la
-    señal de que los ejes se estaban mezclando. Con esta tabla no se tocan.
+    en `ActionProposal`, `estadisticas()`
+    necesitaría un `WHERE proposed_action = 'categorize'` para no contar lo
+    tirado. El ADR 002 dejó dicho que tener que tocarla era exactamente la
+    señal de que los ejes se estaban mezclando. Con esta tabla no se toca.
 
     Y el número que hay detrás: si lo tirado saliera del cálculo del acierto,
     este subiría 3,3 puntos borrando el 42 % de la muestra, justo las dos
@@ -397,7 +397,7 @@ class GmailAction(Base):
 
     NO HAY ENVIAR NI BORRAR
     -----------------------
-    `GmailActionType` tiene dos valores y ninguno es `send` ni `delete`. Es la
+    `GmailActionType` tiene tres valores y ninguno es `send` ni `delete`. Es la
     misma defensa de enum cerrado que se usa contra la prompt injection: no se
     trata de vigilar que nadie lo pida, es que no existe la forma de pedirlo.
     Ver ADR 003.

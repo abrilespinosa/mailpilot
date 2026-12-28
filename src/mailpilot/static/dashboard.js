@@ -20,8 +20,6 @@ const CIEGO = document.body.dataset.ciego === "1";
 // que te mande un correo con una etiqueta de imagen y un manejador onerror
 // ejecutaria codigo en esta pagina. Es el mismo motivo por el que la plantilla
 // nunca usa `|safe`, pero aqui no hay Jinja2 que lo haga por nosotros.
-// (Sin escribir la etiqueta literal: hay un test que exige que no haya
-// ninguna imagen en el HTML cuando no hay logo, y la caza por texto.)
 async function verCorreoEntero(boton) {
   const tarjeta = boton.closest(".propuesta");
   const caja = tarjeta.querySelector(".cuerpo");
@@ -56,7 +54,6 @@ async function verCorreoEntero(boton) {
 
 document.addEventListener("click", (evento) => {
   if (evento.target.id === "ejecutar") return aplicarEnGmail(evento.target);
-  if (evento.target.id === "recuperar") return recuperarAtrasadas(evento.target);
   if (evento.target.id === "sincronizar") return sincronizar(evento.target);
   if (evento.target.id === "siguientes") return siguientePagina();
   if (evento.target.id === "ver-nuevos") return siguientePagina();
@@ -292,19 +289,6 @@ async function sincronizar(boton) {
     const r = await (await fetch("/actions/sync-trash", { method: "POST" })).json();
     boton.textContent = `${r.marcados} nuevos, ${r.rescatados} rescatados`;
     setTimeout(() => location.reload(), 1100);
-  } catch (error) {
-    boton.disabled = false;
-    boton.textContent = "No se pudo. Reintentar";
-  }
-}
-
-async function recuperarAtrasadas(boton) {
-  boton.disabled = true;
-  boton.textContent = "Preparando…";
-  try {
-    const r = await (await fetch("/actions/backfill", { method: "POST" })).json();
-    boton.textContent = `${r.encoladas} preparadas`;
-    setTimeout(() => location.reload(), 900);
   } catch (error) {
     boton.disabled = false;
     boton.textContent = "No se pudo. Reintentar";

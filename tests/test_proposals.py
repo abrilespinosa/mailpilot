@@ -18,16 +18,14 @@ from mailpilot.models import (
     ProposalStatus,
     ProposedAction,
 )
-from mailpilot.repository import (
+from mailpilot.correos import save_classification, upsert_emails
+from mailpilot.propuestas import (
     PropuestaNoDecidida,
     PropuestaYaDecidida,
-    correcciones,
     decidir_propuesta,
     generar_propuestas,
     propuestas_pendientes,
     rectificar_decision,
-    save_classification,
-    upsert_emails,
 )
 from tests.test_repository import make_email
 
@@ -216,7 +214,7 @@ def test_propuesta_inexistente(session):
 
 
 # ---------------------------------------------------------------------------
-# Pendientes y correcciones
+# Pendientes
 # ---------------------------------------------------------------------------
 
 
@@ -230,27 +228,6 @@ def test_las_decididas_desaparecen_de_pendientes(session):
     decidir_propuesta(session, primera.id, ProposalStatus.APPROVED)
 
     assert len(propuestas_pendientes(session)) == 1
-
-
-def test_las_correcciones_son_etiquetas_gratis(session):
-    """
-    Lo que hace valioso todo esto: cada corrección es una etiqueta correcta
-    obtenida con uso real, sin etiquetar nada a mano.
-    """
-    preparar(session, "a", categoria=Category.PROMOCIONES)
-    preparar(session, "b", categoria=Category.AVISOS)
-    generar_propuestas(session)
-    pendientes = propuestas_pendientes(session)
-
-    decidir_propuesta(session, pendientes[0].id, ProposalStatus.APPROVED)
-    decidir_propuesta(
-        session, pendientes[1].id, ProposalStatus.MODIFIED, Category.EMPLEO
-    )
-
-    fallos = correcciones(session)
-
-    assert len(fallos) == 1
-    assert fallos[0].category is not fallos[0].final_category
 
 
 # ---------------------------------------------------------------------------
@@ -361,7 +338,6 @@ def test_rectificar_hacia_la_categoria_del_modelo_vuelve_a_aprobada(session):
 
     assert rectificada.status is ProposalStatus.APPROVED
     assert rectificada.final_category is Category.PROMOCIONES
-    assert correcciones(session) == []      # deja de contar como corrección
 
 
 def test_rectificar_sin_categoria_descarta(session):

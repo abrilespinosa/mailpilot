@@ -24,12 +24,8 @@ from mailpilot.models import (
     GmailActionType,
     ProposalStatus,
 )
-from mailpilot.repository import (
-    decidir_propuesta,
-    generar_propuestas,
-    save_classification,
-    upsert_emails,
-)
+from mailpilot.correos import save_classification, upsert_emails
+from mailpilot.propuestas import decidir_propuesta, generar_propuestas
 from tests.test_repository import make_email
 
 pytestmark = pytest.mark.db
@@ -208,73 +204,8 @@ def test_el_modo_normal_sigue_enseñandolo_todo(client, session):
 
 
 # ---------------------------------------------------------------------------
-# Imágenes
+# Archivos estáticos
 # ---------------------------------------------------------------------------
-
-
-def test_sin_logo_la_cabecera_no_pinta_imagen_rota(client, session, tmp_path, monkeypatch):
-    """
-    El caso normal al empezar: static/ no tiene logo todavía.
-
-    La página tiene que salir entera y sin ninguna etiqueta <img>, no con el
-    icono de imagen rota que saldría si se apuntara siempre a una ruta fija.
-    """
-    monkeypatch.setattr(web, "STATIC_DIR", tmp_path)
-
-    html = client.get("/").text
-
-    assert "<img" not in html
-    assert "MailPilot" in html
-
-
-@pytest.mark.parametrize("extension", ["svg", "png", "webp", "jpg"])
-def test_el_logo_aparece_solo_con_que_exista_el_archivo(
-    client, session, tmp_path, monkeypatch, extension
-):
-    """
-    Poner `logo.png` en static/ basta: no hay que tocar la plantilla ni
-    reiniciar uvicorn, porque el archivo se busca en cada petición.
-    """
-    monkeypatch.setattr(web, "STATIC_DIR", tmp_path)
-    (tmp_path / f"logo.{extension}").write_bytes(b"no importa el contenido")
-
-    html = client.get("/").text
-
-    assert f'src="/static/logo.{extension}"' in html
-
-
-def test_el_favicon_es_opcional_igual(client, session, tmp_path, monkeypatch):
-    monkeypatch.setattr(web, "STATIC_DIR", tmp_path)
-    (tmp_path / "favicon.png").write_bytes(b"x")
-
-    assert 'rel="icon" href="/static/favicon.png"' in client.get("/").text
-
-
-def test_hay_una_variante_de_logo_para_el_tema_oscuro(client, session, tmp_path, monkeypatch):
-    """
-    El logo lleva el texto en marino sobre fondo transparente: sobre el fondo
-    oscuro sería invisible. <picture> cambia de archivo según el tema del
-    sistema, sin JavaScript.
-    """
-    monkeypatch.setattr(web, "STATIC_DIR", tmp_path)
-    (tmp_path / "logo.png").write_bytes(b"x")
-    (tmp_path / "logo-oscuro.png").write_bytes(b"x")
-
-    html = client.get("/").text
-
-    assert 'srcset="/static/logo-oscuro.png" media="(prefers-color-scheme: dark)"' in html
-    assert 'src="/static/logo.png"' in html
-
-
-def test_sin_variante_oscura_se_usa_el_logo_normal(client, session, tmp_path, monkeypatch):
-    """Tener solo un logo tiene que seguir funcionando, sin <source> vacío."""
-    monkeypatch.setattr(web, "STATIC_DIR", tmp_path)
-    (tmp_path / "logo.svg").write_bytes(b"x")
-
-    html = client.get("/").text
-
-    assert 'src="/static/logo.svg"' in html
-    assert "<source" not in html
 
 
 def test_no_se_puede_salir_de_la_carpeta_de_assets(client):
@@ -549,46 +480,6 @@ def test_la_barra_avisa_de_que_gmail_no_ha_cambiado(client, session):
 
     assert "acciones esperando" in html
     assert "no</b> ha cambiado nada en Gmail" in html
-
-
-def test_recupera_las_decisiones_anteriores_a_la_fase_9(client, session):
-    """
-    Las decisiones tomadas antes de que existiera el eje de acciones no
-    encolaron nada. Sin esto habría que volver a pulsar correo por correo algo
-    que ya estaba decidido.
-    """
-    propuesta = propuesta_lista(session)
-    decidir_propuesta(session, propuesta.id, ProposalStatus.APPROVED)
-    # Simula el estado de antes: decidida pero sin acción encolada.
-    for accion in session.execute(select(GmailAction)).scalars().all():
-        session.delete(accion)
-    session.commit()
-
-    assert "decisiones tuyas todavía no tienen etiqueta" in client.get("/?ciego=0").text
-
-    respuesta = client.post("/actions/backfill")
-
-    assert respuesta.json()["encoladas"] == 1
-    accion = session.execute(select(GmailAction)).scalar_one()
-    assert accion.action is GmailActionType.APPLY_LABEL
-    assert accion.status is GmailActionStatus.PENDING
-    assert accion.action_proposal_id == propuesta.id
-
-
-def test_recuperar_dos_veces_no_duplica(client, session):
-    propuesta = propuesta_lista(session)
-    decidir_propuesta(session, propuesta.id, ProposalStatus.APPROVED)
-
-    assert client.post("/actions/backfill").json()["encoladas"] == 0
-    assert len(session.execute(select(GmailAction)).scalars().all()) == 1
-
-
-def test_lo_rechazado_no_se_recupera(client, session):
-    """Rechazar sigue significando "no apliques nada", también hacia atrás."""
-    propuesta = propuesta_lista(session)
-    decidir_propuesta(session, propuesta.id, ProposalStatus.REJECTED)
-
-    assert client.post("/actions/backfill").json()["encoladas"] == 0
 
 
 # ---------------------------------------------------------------------------

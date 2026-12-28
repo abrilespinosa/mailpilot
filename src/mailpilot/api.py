@@ -9,13 +9,12 @@ Ninguna acción ocurre sin una decisión humana explícita. La API no tiene form
 de aprobar nada por su cuenta, ni la IA de llamarse a sí misma.
 
 Arrancar en desarrollo:
-    uvicorn mailpilot.api:app --reload --app-dir src
+    uvicorn mailpilot.api:app --reload
 """
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from googleapiclient.errors import HttpError
@@ -31,40 +30,44 @@ from mailpilot.models import (
     GmailActionType,
     ProposalStatus,
 )
-from mailpilot.repository import (
-    PropuestaNoDecidida,
-    PropuestaYaDecidida,
+from mailpilot.cola_gmail import (
     acciones_pendientes,
-    decidir_propuesta,
-    encolar_etiquetas_atrasadas,
-    sincronizar_papelera,
     cancelar_papelera,
+    contar_pendientes,
     encolar_accion,
     pedir_recuperacion,
-    propuestas_pendientes,
+)
+from mailpilot.correos import sincronizar_papelera
+from mailpilot.propuestas import (
+    PropuestaNoDecidida,
+    PropuestaYaDecidida,
+    decidir_propuesta,
     rectificar_decision,
 )
 from mailpilot.schemas import (
     ActionOut,
-    BackfillOut,
     SyncOut,
     DecisionIn,
-    EmailDetail,
-    EmailPage,
     ExecutionOut,
     ProposalOut,
-    ProposalPage,
 )
 
 app = FastAPI(
     title="MailPilot",
     version="0.1.0",
-    description="Capa de gestión inteligente sobre Gmail. Solo lectura por ahora.",
+    description="Capa de gestión inteligente sobre Gmail.",
 )
 
 # El dashboard (Fase 8) solo añade rutas GET: sirve HTML y nada más. Sus
 # botones llaman a los endpoints POST de este mismo archivo, que son el único
 # camino de escritura del sistema.
+app.include_router(web.router)
+
+# Imágenes, CSS y JavaScript del dashboard. StaticFiles solo responde a GET y
+# HEAD, y bloquea las rutas con `..` que intentarían salir de la carpeta, así
+# que montar una carpeta no abre la puerta al resto del disco.
+app.mount("/static", StaticFiles(directory=web.STATIC_DIR), name="static")
+
 # Métodos que pueden cambiar algo. GET queda fuera a propósito: leer no
 # modifica nada, y el dashboard se sirve por GET.
 METODOS_DE_ESCRITURA = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -123,98 +126,13 @@ async def solo_desde_esta_pagina(request, call_next):
     return await call_next(request)
 
 
-app.include_router(web.router)
-
-# Imágenes del dashboard. StaticFiles solo responde a GET y HEAD, y bloquea las
-# rutas con `..` que intentarían salir de la carpeta, así que montar una
-# carpeta no abre la puerta al resto del disco.
-app.mount("/static", StaticFiles(directory=web.STATIC_DIR), name="static")
-
-
-@app.get("/health", tags=["sistema"])
-def health(session: Session = Depends(get_session)) -> dict:
-    """
-    Comprueba que la API vive Y que la base de datos responde.
-
-    Un health check que solo devuelve {"ok": true} sin tocar nada miente: la
-    API puede estar viva con la base de datos caída.
-    """
-    session.execute(text("SELECT 1"))
-    return {"status": "ok", "database": "ok"}
-
-
-@app.get("/emails", response_model=EmailPage, tags=["correos"])
-def list_emails(
-    limit: int = Query(20, ge=1, le=100, description="Cuántos devolver"),
-    offset: int = Query(0, ge=0, description="Cuántos saltar"),
-    session: Session = Depends(get_session),
-) -> EmailPage:
-    """
-    Lista correos, del más reciente al más antiguo.
-
-    El tope de 100 en `limit` no es decorativo: sin él, cualquiera puede pedir
-    un millón de filas de una vez y tumbar el proceso. FastAPI valida los
-    rangos y devuelve 422 antes de que el código llegue a ejecutarse.
-    """
-    total = session.execute(select(func.count()).select_from(Email)).scalar_one()
-
-    items = (
-        session.execute(
-            select(Email)
-            .order_by(Email.received_at.desc())
-            .limit(limit)
-            .offset(offset)
-        )
-        .scalars()
-        .all()
-    )
-
-    return EmailPage(total=total, limit=limit, offset=offset, items=items)
-
-
-@app.get("/emails/{email_id}", response_model=EmailDetail, tags=["correos"])
-def get_email(
-    email_id: int,
-    session: Session = Depends(get_session),
-) -> Email:
-    """Devuelve un correo por su id interno, o 404 si no existe."""
-    email = session.get(Email, email_id)
-
-    if email is None:
-        raise HTTPException(status_code=404, detail="Correo no encontrado")
-
-    return email
-
-
 # ---------------------------------------------------------------------------
 # Propuestas
 #
-# Estos son los primeros endpoints de escritura del proyecto. Escriben en la
+# Escriben en la
 # base de datos, nunca en Gmail, y solo para registrar lo que decidió una
 # persona.
 # ---------------------------------------------------------------------------
-
-
-@app.get("/proposals", response_model=ProposalPage, tags=["propuestas"])
-def list_proposals(
-    limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    session: Session = Depends(get_session),
-) -> ProposalPage:
-    """Propuestas pendientes de decidir, de la más reciente a la más antigua."""
-    total = session.execute(
-        select(func.count())
-        .select_from(ActionProposal)
-        .join(Email)
-        .where(
-            ActionProposal.status == ProposalStatus.PENDING,
-            Email.en_papelera.is_(False),
-        )
-    ).scalar_one()
-
-    items = propuestas_pendientes(session, limit=limit, offset=offset)
-
-    return ProposalPage(total=total, limit=limit, offset=offset, items=items)
 
 
 def _decidir(
@@ -463,19 +381,6 @@ def sync_trash(session: Session = Depends(get_session)) -> dict:
     return sincronizar_papelera(session, ids_en_papelera(_servicio_gmail()))
 
 
-@app.post("/actions/backfill", response_model=BackfillOut, tags=["acciones"])
-def backfill_labels(session: Session = Depends(get_session)) -> dict:
-    """
-    Encola la etiqueta de todo lo que ya decidiste antes de que existiera la
-    Fase 9. NO toca Gmail: solo deja las acciones pedidas.
-
-    Sin esto habría que volver a pulsar correo por correo algo ya decidido.
-    Sigue haciendo falta pulsar "Aplicar en Gmail" después: encolar y ejecutar
-    siguen siendo dos pasos.
-    """
-    return {"encoladas": encolar_etiquetas_atrasadas(session)}
-
-
 @app.post("/actions/execute", response_model=ExecutionOut, tags=["acciones"])
 def execute_actions(
     limit: int = Query(25, ge=1, le=100),
@@ -521,7 +426,7 @@ def execute_actions(
     return {
         "ejecutadas": ejecutadas,
         "fallidas": fallidas,
-        "pendientes": len(acciones_pendientes(session, limit=10_000)),
+        "pendientes": contar_pendientes(session),
         "frenado": frenado,
     }
 
