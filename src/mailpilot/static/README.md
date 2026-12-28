@@ -9,7 +9,8 @@ imágenes rotas ni huecos.
 
 | archivo | dónde sale | tamaño recomendado |
 |---|---|---|
-| `logo.*` | junto al título, arriba a la izquierda | alto de 32 px, fondo transparente |
+| `logo.*` | arriba a la izquierda, junto al nombre escrito | solo el símbolo, fondo transparente |
+| `logo-oscuro.*` | lo mismo, con el sistema en modo oscuro | igual, en un azul más claro |
 | `favicon.*` | la pestaña del navegador | 32×32 o 64×64 |
 
 Extensiones aceptadas, por orden de preferencia: `svg`, `png`, `webp`, `jpg`,
@@ -17,6 +18,15 @@ Extensiones aceptadas, por orden de preferencia: `svg`, `png`, `webp`, `jpg`,
 
 No hace falta reiniciar uvicorn al añadir una imagen: la plantilla la busca en
 cada petición. Basta con recargar la página.
+
+Los `.png` de antes del rediseño siguen aquí (los usan los README), pero la
+página usa los `.svg`, que van primero.
+
+## Los archivos de la página
+
+- `dashboard.css`: cómo se ve.
+- `dashboard.js`: qué pasa al pulsar.
+- `../templates/dashboard.html`: qué hay en la página.
 
 ## Cualquier otro archivo
 
@@ -26,12 +36,13 @@ escribirlo a mano en `templates/dashboard.html`.
 ## Colores de la marca
 
 ```
-#1D4ED8   azul    acciones, la categoría propuesta, enlaces
-#021237   marino  el texto en claro, el fondo entero en oscuro
+#0067B8   azul    el logo, enlaces, la categoría elegida
+#06263F   tinta   el texto en claro, el fondo entero en oscuro
+#EEF6FC   pálido  el fondo en claro
 ```
 
-Están en las variables CSS `--acento` y `--marino` de `dashboard.html`. Cambiar
-esos dos valores repinta la página entera.
+Están en las variables del principio de `dashboard.css`. Cambiarlas ahí repinta
+la página entera, menos los `.svg`, que llevan su color dentro.
 
 ## Cuidado con lo que dejas aquí
 

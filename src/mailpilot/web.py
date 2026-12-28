@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mailpilot.db import get_session
+from mailpilot.gmail_actions import nombre_de_etiqueta
 from mailpilot.models import ActionProposal, Category, Email, ProposalStatus
 from mailpilot.repository import (
     contar_acciones,
@@ -42,6 +43,10 @@ router = APIRouter(tags=["dashboard"])
 # asunto de un correo que contenga <script> se pinta como texto y no se
 # ejecuta. Ver la nota larga en templates/dashboard.html.
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+# `{{ categoria|nombre }}` en la plantilla: "tramites" se enseña "Trámites". Es
+# el mismo nombre que lleva la etiqueta en Gmail, así que sale del mismo sitio.
+templates.env.filters["nombre"] = nombre_de_etiqueta
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -118,16 +123,14 @@ def dashboard(
     # `offset` hace falta porque la cola no se revisa siempre por el principio:
     # un lote recién clasificado de correos antiguos cae al final, y sin esto no
     # había forma de llegar hasta él desde la pantalla.
-    pendientes = propuestas_pendientes(session, limit=limit, offset=offset)
-    total = session.execute(
-        select(func.count())
-        .select_from(ActionProposal)
-        .join(Email)
-        .where(
-            ActionProposal.status == ProposalStatus.PENDING,
-            Email.en_papelera.is_(False),
-        )
-    ).scalar_one()
+    #
+    # Se piden todas y se corta aquí la página, para que "Quedan N correos"
+    # salga de la MISMA consulta que la lista. Contarlas aparte daba otro
+    # número: incluía los correos que ya habías pedido tirar.
+    # ponytail: carga todas las filas; con decenas de miles, un COUNT propio.
+    todas = propuestas_pendientes(session, limit=None)
+    pendientes = todas[offset : offset + limit]
+    total = len(todas)
 
     return templates.TemplateResponse(
         request=request,

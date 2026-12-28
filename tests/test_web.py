@@ -713,11 +713,69 @@ def test_la_pantalla_de_pendientes_no_borra_tarjetas(client, session):
 
     # Con más pendientes que las mostradas: es cuando hay adónde avanzar.
     html = client.get("/?limit=1").text
+    # El JavaScript vive en su propio archivo desde el rediseño.
+    js = client.get("/static/dashboard.js").text
 
     assert 'id="siguientes"' in html
-    assert "tarjeta.remove()" not in html
-    assert "location.reload(), 600" not in html
-    assert 'tarjeta.dataset.decidida = "1"' in html
+    assert "tarjeta.remove()" not in js
+    assert "location.reload(), 600" not in js
+    assert 'tarjeta.dataset.decidida = "1"' in js
+
+
+def test_el_javascript_no_mete_html_de_los_correos(client):
+    """
+    La otra mitad de `test_un_correo_hostil_no_inyecta_html`: el cuerpo del
+    correo no pasa por Jinja2, así que nadie lo escapa. Con `textContent` es
+    texto; con `innerHTML` sería código de un desconocido ejecutándose.
+    """
+    js = client.get("/static/dashboard.js").text
+
+    assert "caja.textContent = cuerpo.texto" in js
+    assert ".innerHTML" not in js
+
+
+def test_el_titular_no_cuenta_lo_que_has_pedido_tirar(client, session):
+    """El número de arriba y la lista tienen que decir lo mismo."""
+    tirado = propuesta_lista(session, message_id="a")
+    propuesta_lista(session, message_id="b")
+    assert "Quedan 2 correos" in client.get("/").text
+
+    client.post(f"/emails/{tirado.email_id}/trash")
+
+    assert "Queda 1 correo<" in client.get("/").text
+
+
+def test_un_correo_que_ya_no_esta_en_gmail_avisa_hasta_descartarlo(client, session):
+    """Un 404 no se arregla reintentando: el aviso dice qué hacer y luego se va."""
+    propuesta = propuesta_lista(session)
+    session.add(
+        GmailAction(
+            email_id=propuesta.email_id,
+            action=GmailActionType.MOVE_TO_TRASH,
+            status=GmailActionStatus.FAILED,
+            detail={"error": "HttpError: <HttpError 404 when requesting ...>"},
+        )
+    )
+    session.commit()
+
+    assert "1 correo ya no está" in client.get("/").text
+
+    client.post(f"/proposals/{propuesta.id}/reject")
+
+    assert "ya no está" not in client.get("/").text
+
+
+def test_una_etiqueta_sin_propuesta_del_modelo_se_explica(client, session):
+    """`category` NULL es "el modelo no opinó", no un hueco en la frase."""
+    propuesta = propuesta_lista(session)
+    propuesta.category = None
+    session.commit()
+    decidir_propuesta(session, propuesta.id, ProposalStatus.MODIFIED, Category.TRAMITES)
+
+    html = client.get("/clasificados").text
+
+    assert "el modelo no opinó" in html
+    assert "Trámites" in html
 
 
 def test_lo_tirado_no_sale_en_clasificados(client, session):

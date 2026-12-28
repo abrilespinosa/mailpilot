@@ -799,10 +799,32 @@ def contar_acciones(session: Session) -> dict:
     ).all()
     conteo = {estado: total for estado, total in filas}
 
+    # Los fallos se avisan hasta que la usuaria descarta el correo. La fila
+    # `failed` no se toca nunca (es histórico), así que sin este filtro el aviso
+    # se quedaría en la pantalla para siempre.
+    descartados = select(ActionProposal.email_id).where(
+        ActionProposal.status == ProposalStatus.REJECTED
+    )
+    fallos = session.execute(
+        select(GmailAction.email_id, GmailAction.detail)
+        .where(GmailAction.status == GmailActionStatus.FAILED)
+        .where(GmailAction.email_id.not_in(descartados))
+    ).all()
+
+    # Un 404 significa que el correo ya no existe en Gmail, normalmente porque
+    # lleva más de 30 días en la papelera. Se cuenta aparte porque tiene una
+    # salida clara (descartarlo) y los demás fallos no.
+    no_existen = [
+        email_id
+        for email_id, detalle in fallos
+        if "HttpError 404" in (detalle or {}).get("error", "")
+    ]
+
     return {
         "pendientes": conteo.get(GmailActionStatus.PENDING, 0),
         "ejecutadas": conteo.get(GmailActionStatus.EXECUTED, 0),
-        "fallidas": conteo.get(GmailActionStatus.FAILED, 0),
+        "ya_no_existen": len(set(no_existen)),
+        "fallidas": len(fallos) - len(no_existen),
     }
 
 
