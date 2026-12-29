@@ -21,6 +21,7 @@ venv/
 # personales y no forma parte de la documentación del proyecto.
 # La documentación pública vive en README.md y docs/decisions/.
 CLAUDE.md
+docs/roadmap.md
 
 # Volcados de la base de datos y datos de experimentos cerrados: correos reales
 backups/

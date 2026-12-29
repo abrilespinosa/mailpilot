@@ -18,6 +18,9 @@
 
 # MailPilot
 
+> **🚧 In development.** The app works. I'm now building my own scikit-learn classifier,
+> trained on emails I label by hand. Results will be published here.
+
 An intelligent management layer over Gmail. You classify your mail,
 and those labels train a model that will propose the category for you. It never acts on its
 own.
@@ -29,7 +32,7 @@ security.
 > personal tool built in its author's language, and the ten categories are Spanish all the
 > way down — the database ENUM, the Gmail labels, the prompt, and every hand-labelled mail.
 > Translating the interface alone would leave English buttons reading `promociones`;
-> translating it properly would invalidate every measurement below.
+> translating it properly would mean relabelling every mail.
 
 ---
 
@@ -230,9 +233,9 @@ signal that a category is missing. Across 758 labelled mails it has come up **ze
 **In progress.** The question: can a small model trained on my own labels beat `qwen3:8b`,
 a far larger language model, on my own mail?
 
-The data is ready, and it is the part that took the work:
+The dataset is still growing, and it is the part that takes the work:
 
-- **954 mails labelled by hand, all decided blind.** Seeing a model's guess first pushes you
+- **Every mail is labelled by hand, and blind.** Seeing a model's guess first pushes you
   to agree with it, so an anchored label teaches the new model to copy the old one's biases.
 - **371 earlier labels were thrown away**, because nothing recorded which were anchored.
   The database now has a `decidido_a_ciegas` column so that can never be lost again.
@@ -324,7 +327,7 @@ src/mailpilot/      the application
   api.py            FastAPI: the JSON API, the only write path
   web.py            dashboard: GET routes only, HTML only
 scripts/            connect Gmail, ingest from the terminal, seed the demo
-docs/               roadmap and architecture decisions
+docs/               architecture decisions
 ```
 
 **API schemas are kept separate from database models on purpose.** Adding a column to a

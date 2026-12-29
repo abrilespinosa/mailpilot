@@ -41,7 +41,8 @@ dev = ["pytest==9.1.1"]
 # porque arrastra numpy y scipy, y no hace falta ni para usar MailPilot ni
 # para pasar los tests.
 #   pip install -e ".[experiment]"
-experiment = ["scikit-learn==1.7.2"]
+# pandas pone los datos en tablas; ipykernel ejecuta el notebook en VS Code.
+experiment = ["scikit-learn==1.7.2", "pandas==3.0.5", "ipykernel==7.4.0"]
 
 [project.urls]
 Repository = "https://github.com/abrilespinosa/mailpilot"

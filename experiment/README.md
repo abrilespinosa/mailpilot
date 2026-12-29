@@ -17,7 +17,7 @@ correo mejor que `qwen3:8b`, un modelo de lenguaje mucho más grande?
 
 ## Los datos
 
-954 correos etiquetados a mano, en diez categorías: 758 en `train` y 196 en
+Por ahora, 954 correos etiquetados a mano, en diez categorías: 758 en `train` y 196 en
 `test`.
 
 Salen de `action_proposals.final_category`, con dos filtros:
