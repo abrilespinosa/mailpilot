@@ -56,7 +56,7 @@ security.
 | **Language** | Python 3.14 |
 | **API + dashboard** | FastAPI · Jinja2 — server-rendered, no JS framework |
 | **Database** | PostgreSQL 17 · SQLAlchemy 2 · Alembic |
-| **AI** | Ollama · qwen3:8b · scikit-learn (own classifier) |
+| **AI** | Ollama · qwen3:8b · scikit-learn (own classifier, in progress) |
 | **Infra** | Docker Compose · GitHub Actions |
 | **Tests** | pytest · 224 tests against real PostgreSQL |
 
@@ -216,79 +216,24 @@ signal that a category is missing. Across 758 labelled mails it has come up **ze
 
 ---
 
-## Then I trained my own classifier
+## Now: training my own classifier
 
-Once the categories were fixed, the errors stopped coming in groups — they were seven
-different confusions, none repeated. A group can be caught with a rule; scattered errors
-mean the criteria are right and the input is too thin. The LLM also re-reads all ten
-definitions every time mail arrives from `goodreads.com`, while a trained model learns that
-domain once.
+**In progress.** The question: can a small model trained on my own labels beat `qwen3:8b`,
+a far larger language model, on my own mail?
 
-So I trained one: **TF-IDF + logistic regression** on my own labels, measured against qwen3
-on the same mails.
+The data is ready, and it is the part that took the work:
 
-The model is twenty lines of scikit-learn. The measurement is the part worth reading:
-
-- **Only labels decided blind.** Seeing the model's guess first pushes you to agree with
-  it, so an anchored label teaches the new model to copy the old one's biases.
-- **371 existing labels were thrown away**, because nothing recorded which were anchored.
+- **954 mails labelled by hand, all decided blind.** Seeing a model's guess first pushes you
+  to agree with it, so an anchored label teaches the new model to copy the old one's biases.
+- **371 earlier labels were thrown away**, because nothing recorded which were anchored.
   The database now has a `decidido_a_ciegas` column so that can never be lost again.
-- **The split is frozen to a file** and the script refuses to regenerate it — redoing it
+- **The split is frozen to a file** and the script refuses to regenerate it: redoing it
   would move mails between halves and silently invalidate every earlier number.
 
-| | Accuracy | Time per mail |
-|---|---|---|
-| Always answer the most common category | 20.9 % | — |
-| **Trained model** | **73.6 %** | **0.001 s** |
-| qwen3:8b | 72.5 % | 6.3 s |
+qwen3 will take the same exam. It learns nothing, so if its score moves between two test
+sets, what changed is the mail and not the model.
 
-A tie (McNemar, z = 0.00) and **6,000 times faster**. And worth stating plainly: the 82 %
-quoted above was never comparable with this, because it came from the old seven-category
-taxonomy on different mails.
-
-### The interesting part: they fail on different mail
-
-The trained model wins where the **sender** decides the answer: `promociones` scores 0.89
-F1 from 16 examples, because "stradivarius" and "fnac" are enough. qwen3 wins where the mail
-has to be **understood** — `personal` ("is there a person behind this?") and `tramites`
-("are there consequences if I ignore it?").
-
-Only 9 of 91 mails defeat both. Something that always picked the right one would reach
-**90.1 %**, against 73.6 % for the better one alone. That is a measured argument for a
-hybrid, not a guess. I built one, a rule for when to trust qwen3 over the
-trained model, and it changed zero answers on the next test set. It has been removed.
-
----
-
-## What I learned most from: the numbers moved enormously
-
-Three different test sets, each blind-labelled and looked at exactly once:
-
-| Set | Trained model | qwen3:8b |
-|---|---|---|
-| generation 1 (91) | 73.6 % | 72.5 % |
-| generation 2 (199) | **60.3 %** | **54.3 %** |
-| generation 3 (196) | **76.5 %** | 58.7 % |
-
-A model swinging between 60 % and 76 % depending on who you ask does not interpret itself.
-**What makes those numbers readable is having qwen3 alongside**: it learns nothing, it is
-the same function with the same prompt, so when it reads 72.5 and then 54.3, what changed
-is not the instrument — it is the mail.
-
-That let me split generation 3's jump into three parts: **+2.4** from a more favourable
-category mix, **+5.7** because the mail itself is easier (measured by qwen3, which cannot
-improve), and **~+8.1** of real model improvement.
-
-A fixed model measuring next to one that learns is the only thing that separates "I got
-worse" from "the exam got harder". It is the piece of methodology that has served me most.
-
-**One detail I had backwards for two sessions**: labelling walks backwards in time, so the
-test set is **older** than the training set, not newer. These numbers therefore measure
-backwards generalisation, not future performance — and measuring the latter means holding
-out mail that has not arrived yet.
-
-*Full experiment log, including two hypotheses that turned out false:*
-[`experiment/README.md`](experiment/README.md).
+*More in* [`experiment/README.md`](experiment/README.md).
 
 ---
 
@@ -299,9 +244,7 @@ out mail that has not arrived yet.
 - [x] **Phases 7-8** — Proposals and decisions · dashboard, blind mode by default
 - [x] **Phase 9** — Real Gmail actions: label, archive, trash, restore
 - [x] **Phases 10-11** — Ten categories with checkable questions · background loading
-- [x] **Phase 12** — A trained classifier, measured against the LLM
-- [ ] **Next** — auto-approving the high-confidence third of the inbox (98.6 % accurate on
-      mail the model never saw) · observability · full Docker
+- [ ] **Next** — my own classifier, measured against qwen3 on new mail
 
 ---
 
@@ -358,7 +301,7 @@ SQLite the tests would pass while production broke — the worst thing a test ca
 ## Layout
 
 ```
-experiment/         the data and the model: labelling, dataset, training, comparison
+experiment/         the data and the model: labelling and dataset
   README.md         the experiment log
   data/             real mail, never versioned
 src/mailpilot/      the application

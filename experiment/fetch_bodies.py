@@ -19,10 +19,10 @@ En `experiment/data/bodies.json`, y en ningún otro sitio.
 - **NO va a PostgreSQL.** La ingestión sigue pidiendo `format="metadata"`, y
   esa decisión no cambia: el contenido de los correos no se persiste en la base
   de datos del proyecto.
-- **NO va a git.** La carpeta entera está ignorada salvo el README.
+- **NO va a git.** La carpeta `data/` entera está ignorada.
 - Es un archivo de trabajo, borrable: si desaparece, se vuelve a pedir.
 
-Existe solo para no repetir 559 llamadas a Gmail en cada reentrenamiento. Si
+Existe solo para no volver a pedir cada correo a Gmail en cada entrenamiento. Si
 prefieres que no quede nada en disco, bórralo al terminar:
 
     rm experiment/data/bodies.json
