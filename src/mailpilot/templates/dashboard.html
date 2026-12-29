@@ -60,17 +60,8 @@
 </header>
 
 <main class="ancho">
-  {# Cargar correos nuevos sin pasar por la terminal.
-
-     La barra de progreso empieza escondida y la enseña el JavaScript. No se
-     pinta en el servidor porque su contenido cambia cada dos segundos, y
-     recargar la página entera para mover una barra sería absurdo. #}
-  <div class="nota" id="zona-carga" hidden>
-    <span id="carga-texto">Buscando correos nuevos en Gmail…</span>
-    <div class="barra-progreso" id="progreso" hidden>
-      <div class="relleno" id="progreso-relleno"></div>
-    </div>
-  </div>
+  {# Lo que cuenta el botón «Cargar correos». Lo rellena el JavaScript. #}
+  <div class="nota" id="zona-carga" role="status" hidden></div>
 
   <div class="titular">
     <h2 id="titulo">
@@ -81,7 +72,9 @@
       {%- else %}Quedan {{ total }} correos
       {%- endif -%}
     </h2>
-    {% if ciego %}
+    {# Solo si hay algo que ocultar: en las propuestas en blanco ningún modelo
+       ha opinado. #}
+    {% if ciego and propuestas|selectattr("category")|list %}
       <p class="modo-ciego">
         Modo ciego: la propuesta del modelo está oculta.
         <a href="/?ciego=0" title="Si la miras, lo que decidas deja de servir para medir al modelo">Verla</a>

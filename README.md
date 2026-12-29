@@ -10,7 +10,7 @@
     <img src="https://github.com/abrilespinosa/mailpilot/actions/workflows/tests.yml/badge.svg" alt="tests">
   </a>
   <img src="https://img.shields.io/badge/python-3.14-blue" alt="Python 3.14">
-  <img src="https://img.shields.io/badge/tests-202-brightgreen" alt="202 tests">
+  <img src="https://img.shields.io/badge/tests-198-brightgreen" alt="198 tests">
   <img src="https://img.shields.io/badge/AI-100%25%20local-8A2BE2" alt="AI 100% local">
 </p>
 
@@ -18,8 +18,9 @@
 
 # MailPilot
 
-An intelligent management layer over Gmail. **Locally-run** AI classifies your mail and
-proposes what to do with each message — and never acts on its own.
+An intelligent management layer over Gmail. You classify your mail,
+and those labels train a model that will propose the category for you. It never acts on its
+own.
 
 A personal learning project about backend architecture, data systems, applied AI and
 security.
@@ -36,7 +37,7 @@ security.
 
 > **The AI proposes. The person decides. MailPilot executes only what was authorised.**
 
-- The LLM **never** acts on Gmail. Every action goes through: proposal → validation →
+- A model **never** acts on Gmail. Every action goes through: proposal → validation →
   **explicit human approval** → execution → audit log.
 - Mail content **never leaves the machine**. All AI runs locally with
   [Ollama](https://ollama.com). No external AI API, no paid one, ever.
@@ -58,7 +59,7 @@ security.
 | **Database** | PostgreSQL 17 · SQLAlchemy 2 · Alembic |
 | **AI** | Ollama · qwen3:8b · scikit-learn (own classifier, in progress) |
 | **Infra** | Docker Compose · GitHub Actions |
-| **Tests** | pytest · 224 tests against real PostgreSQL |
+| **Tests** | pytest · 198 tests against real PostgreSQL |
 
 ---
 
@@ -68,10 +69,12 @@ security.
 flowchart LR
     G[("Gmail API")] -->|metadata only| I["Ingestion<br/>idempotent upsert"]
     I --> DB[("PostgreSQL")]
-    DB --> C["Classify<br/>locally"]
-    C -->|"closed schema<br/>10 categories"| P["Pending<br/>proposal"]
+    DB --> P["Pending<br/>proposal"]
+    C["My model<br/>in progress"] -.->|"10 categories"| P
     P --> H{{"THE PERSON<br/>decides"}}
-    H -->|"approve · correct · reject"| Q["Action queue"]
+    H -->|"label · trash"| Q["Action queue"]
+    H -->|"blind labels"| D["Dataset"]
+    D -.-> C
     Q -->|"only on «Apply»"| G
 
     style H fill:#1D4ED8,color:#fff,stroke:#021237,stroke-width:3px
@@ -80,6 +83,9 @@ flowchart LR
 
 **Only metadata is read** (`format=metadata`): subject, sender, preview, date and labels.
 The body is never stored in the database: it is fetched only when asked for.
+
+**No model runs in the app today.** Every mail arrives with a blank proposal and I choose
+the category. My own classifier will fill that gap once it is trained and beats qwen3.
 
 **Persistence is idempotent**: `INSERT ... ON CONFLICT` on the Gmail id. Re-ingesting a
 thousand times leaves the same rows.
@@ -111,6 +117,9 @@ flowchart TB
     style NEVER fill:#7f1d1d,color:#fff
     style ONE fill:#021237,color:#fff
 ```
+
+This was built while an LLM classified the mail in the app. qwen3 now runs only in
+`experiment/`, behind the same barriers.
 
 **There is no field through which the model could request an action.** It returns one of
 ten categories, a number between 0 and 1, and an explanation — and that explanation is
@@ -243,15 +252,14 @@ sets, what changed is the mail and not the model.
 - [x] **Phases 5-6** — Local classification with Ollama · evaluation on blind sets
 - [x] **Phases 7-8** — Proposals and decisions · dashboard, blind mode by default
 - [x] **Phase 9** — Real Gmail actions: label, archive, trash, restore
-- [x] **Phases 10-11** — Ten categories with checkable questions · background loading
+- [x] **Phases 10-11** — Ten categories with checkable questions
 - [ ] **Next** — my own classifier, measured against qwen3 on new mail
 
 ---
 
 ## Getting started
 
-**Requirements:** Docker, Python 3.14, [Ollama](https://ollama.com), and Gmail API OAuth
-credentials.
+**Requirements:** Docker, Python 3.14 and Gmail API OAuth credentials.
 
 ```bash
 python -m venv venv && source venv/bin/activate
@@ -261,7 +269,6 @@ cp .env.example .env          # then fill it in
 
 docker compose up -d          # PostgreSQL
 alembic upgrade head          # create the schema
-ollama pull qwen3:8b
 ```
 
 Google credentials (`credentials/client_secret.json`) come from Google Cloud Console. The
@@ -270,7 +277,7 @@ folder is excluded from the repository.
 ### Use
 
 ```bash
-python scripts/connect_gmail.py            # verify OAuth
+python scripts/connect_gmail.py       # verify OAuth
 python scripts/ingest.py --limit 80    # Gmail -> PostgreSQL
 
 uvicorn mailpilot.api:app --reload
@@ -278,8 +285,8 @@ uvicorn mailpilot.api:app --reload
 
 - `http://localhost:8000/` — **the dashboard**, in blind mode. Ten category chips per mail,
   plus a separate trash gesture, because "what is this" and "I don't want it" are two
-  different questions. Add `?ciego=0` to see what the model proposed — at the cost of that
-  batch no longer counting as a measurement.
+  different questions. When a model has proposed something, `?ciego=0` shows it — at the
+  cost of that batch no longer counting as a measurement.
 - `http://localhost:8000/docs` — interactive API docs, generated from the type hints.
 
 The dashboard **has no write endpoints of its own**: it serves HTML, and its buttons call
@@ -301,7 +308,7 @@ SQLite the tests would pass while production broke — the worst thing a test ca
 ## Layout
 
 ```
-experiment/         the data and the model: labelling and dataset
+experiment/         the data and the model: labelling, dataset, and qwen3 as the rival
   README.md         the experiment log
   data/             real mail, never versioned
 src/mailpilot/      the application
@@ -311,11 +318,9 @@ src/mailpilot/      the application
   db.py             engine and sessions
   models.py         five tables + the closed enums
   schemas.py        API schemas, deliberately separate from the DB models
-  emails.py        storing mail and its classifications
-  proposals.py     proposals and what the user decides
-  gmail_queue.py     changes requested but not yet applied to Gmail
-  classifier.py     classification with Ollama
-  jobs.py           the background batch behind the "load mail" button
+  emails.py         storing mail and its classifications
+  proposals.py      proposals and what the user decides
+  gmail_queue.py    changes requested but not yet applied to Gmail
   api.py            FastAPI: the JSON API, the only write path
   web.py            dashboard: GET routes only, HTML only
 scripts/            connect Gmail, ingest from the terminal, seed the demo

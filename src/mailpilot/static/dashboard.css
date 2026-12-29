@@ -106,18 +106,6 @@ h2 { margin: 0; font-size: 1.8rem; font-weight: 700; line-height: 1.2; letter-sp
 .stats { margin: 0 0 1rem; color: var(--suave); }
 .stats b { color: var(--texto); }
 
-/* La barra de progreso. Un div dentro de otro: el de fuera es el carril y el
-   de dentro se estira. Sin dependencias ni <progress>, que no se puede estilar
-   igual en todos los navegadores. */
-.barra-progreso {
-  flex-basis: 100%; height: 8px; border-radius: 999px; overflow: hidden; background: var(--borde);
-}
-.barra-progreso .relleno {
-  height: 100%; width: 0; background: var(--acento);
-  /* La transición es lo que hace que avance en vez de dar saltos. */
-  transition: width .4s ease;
-}
-
 /* La lista: una sola superficie, con un correo por fila */
 .lista { background: var(--tarjeta); border-radius: 14px; overflow: hidden; }
 .propuesta {

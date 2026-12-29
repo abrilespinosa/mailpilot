@@ -12,6 +12,7 @@ correo mejor que `qwen3:8b`, un modelo de lenguaje mucho más grande?
 | `label.py` | 1. prepara correos para etiquetar a mano, sin opinión de ningún modelo |
 | `build_dataset.py` | 2. separa `train` y `test` |
 | `fetch_bodies.py` | 3. trae el texto de los correos |
+| `qwen3.py` | el rival: clasifica con `qwen3:8b`. Solo se usa aquí, no en la web |
 | `data/` | **gitignored**: contiene correos reales |
 
 ## Los datos

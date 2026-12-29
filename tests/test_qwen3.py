@@ -1,5 +1,5 @@
 """
-Tests del clasificador.
+Tests de qwen3, el rival del experimento.
 
 No llaman a Ollama: un modelo de 8B tarda segundos por respuesta y no es
 determinista, así que un test contra el modelo real sería lento y frágil.
@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
-from mailpilot.classifier import (
+from experiment.qwen3 import (
     SYSTEM_PROMPT,
     ClassificationResult,
     build_user_prompt,

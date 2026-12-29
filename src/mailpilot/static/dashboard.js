@@ -130,109 +130,41 @@ async function pedirPapelera(tarjeta, boton) {
 
 // ---------------------------------------------------------------------------
 // Cargar correos nuevos de Gmail
-//
-// El servidor contesta "he empezado" al instante, no "ya está": clasificar son
-// ~10 s por correo y ninguna petición HTTP aguanta un lote entero. Así que a
-// partir de ahí esto pregunta el progreso cada dos segundos.
 // ---------------------------------------------------------------------------
-
-let vigilante = null;
 
 async function cargarCorreos(boton) {
   boton.disabled = true;
   boton.textContent = "Cargando…";
-  document.getElementById("zona-carga").hidden = false;
+  const zona = document.getElementById("zona-carga");
+  zona.textContent = "Trayendo correos de Gmail. Puede tardar un poco.";
+  zona.hidden = false;
 
   try {
-    const respuesta = await fetch("/jobs/load", { method: "POST" });
+    const respuesta = await fetch("/emails/load", { method: "POST" });
+    const cuerpo = await respuesta.json().catch(() => ({}));
 
     if (!respuesta.ok) {
-      const cuerpo = await respuesta.json().catch(() => ({}));
       // El 503 del token caducado llega aquí. Se enseña tal cual porque el
       // servidor manda el comando exacto que hay que ejecutar, y esconderlo
       // detrás de un "algo ha fallado" obligaría a ir a mirar los logs.
-      return pararCarga(cuerpo.detail || "No se ha podido empezar.", boton);
+      zona.textContent = cuerpo.detail || "No se han podido cargar.";
+    } else if (cuerpo.nuevos === 0) {
+      zona.textContent = "No hay correos nuevos.";
+    } else {
+      zona.textContent = `Correos nuevos: ${cuerpo.nuevos}.`;
+      // Verlos es un botón y no una recarga automática: la página se llevaría
+      // por delante tarjetas que quizá estabas corrigiendo.
+      boton.id = "ver-nuevos";
+      boton.textContent = "Ver los nuevos";
+      boton.disabled = false;
+      return;
     }
-
-    document.getElementById("progreso").hidden = false;
-    vigilante = setInterval(mirarProgreso, 2000);
-    mirarProgreso();
   } catch (error) {
-    pararCarga("No hay conexión con el servidor.", boton);
+    zona.textContent = "No hay conexión con el servidor.";
   }
-}
-
-async function mirarProgreso() {
-  let estado;
-  try {
-    estado = await (await fetch("/jobs/status")).json();
-  } catch (error) {
-    return; // un fallo suelto de red no debe matar la vigilancia
-  }
-
-  const texto = document.getElementById("carga-texto");
-  document.getElementById("progreso-relleno").style.width = estado.porcentaje + "%";
-
-  if (estado.ocupado) {
-    let linea = estado.mensaje;
-    if (estado.total) {
-      linea = `${estado.hechos} de ${estado.total} · ${estado.porcentaje} %`;
-      if (estado.segundos_restantes !== null) {
-        linea += ` · quedan ${formatearTiempo(estado.segundos_restantes)}`;
-      }
-    }
-    texto.textContent = linea;
-    return;
-  }
-
-  // Ha terminado o ha fallado: se deja de preguntar.
-  clearInterval(vigilante);
-  vigilante = null;
-
-  const boton = document.getElementById("cargar");
-  if (estado.estado === "error") {
-    return pararCarga(estado.mensaje, boton);
-  }
-
-  texto.textContent = estado.mensaje + " Recarga para verlos.";
-  boton.disabled = false;
-  boton.textContent = "Ver los nuevos";
-  // Recargar solo sería repetir el error del que ya escarmentamos: la página
-  // se llevaría por delante tarjetas que quizá estabas corrigiendo. Avanzar
-  // es un botón, siempre.
-  boton.id = "ver-nuevos";
-}
-
-function pararCarga(mensaje, boton) {
-  if (vigilante) { clearInterval(vigilante); vigilante = null; }
-  document.getElementById("progreso").hidden = true;
-  document.getElementById("carga-texto").textContent = mensaje;
   boton.disabled = false;
   boton.textContent = "Cargar correos";
 }
-
-function formatearTiempo(segundos) {
-  if (segundos < 60) return `${segundos} s`;
-  const minutos = Math.round(segundos / 60);
-  return minutos === 1 ? "1 minuto" : `${minutos} minutos`;
-}
-
-// Si al abrir la página ya hay una carga en marcha —arrancada desde otra
-// pestaña, o antes de recargar—, se engancha a ella en vez de fingir que no
-// pasa nada.
-(async function engancharseSiYaVa() {
-  try {
-    const estado = await (await fetch("/jobs/status")).json();
-    if (!estado.ocupado) return;
-    document.getElementById("zona-carga").hidden = false;
-    document.getElementById("progreso").hidden = false;
-    const boton = document.getElementById("cargar");
-    boton.disabled = true;
-    boton.textContent = "Cargando…";
-    vigilante = setInterval(mirarProgreso, 2000);
-    mirarProgreso();
-  } catch (error) { /* sin conexión: la página funciona igual */ }
-})();
 
 // Pasa al siguiente lote y DEJA LA PÁGINA ARRIBA.
 //

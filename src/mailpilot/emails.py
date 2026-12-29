@@ -75,23 +75,12 @@ def upsert_emails(session: Session, emails: list[EmailData]) -> tuple[int, int]:
     return (nuevos, actualizados)
 
 
-def emails_sin_clasificar(session: Session, limit: int = 50) -> list[Email]:
-    """
-    Correos que todavía no tiene ninguna clasificación.
-
-    Permite reejecutar la clasificación sin volver a pagar el coste de los
-    correos ya procesados: un modelo de 8B tarda segundos por correo.
-    """
-    ya_clasificados = select(Classification.email_id)
-
-    return list(
-        session.scalars(
-            select(Email)
-            .where(Email.id.not_in(ya_clasificados))
-            .order_by(Email.received_at.desc())
-            .limit(limit)
-        )
+def ids_desconocidos(session: Session, ids: list[str]) -> set[str]:
+    """De estos ids de Gmail, los que todavía no están guardados."""
+    conocidos = session.scalars(
+        select(Email.gmail_message_id).where(Email.gmail_message_id.in_(ids))
     )
+    return set(ids) - set(conocidos)
 
 
 def save_classification(
@@ -106,7 +95,9 @@ def save_classification(
     Guarda una clasificación. Siempre INSERT, nunca UPDATE.
 
     Reclasificar un correo añade una fila nueva en vez de sobrescribir la
-    anterior. Eso deja histórico para comparar modelos y prompts en la Fase 6.
+    anterior. Eso deja histórico para comparar modelos.
+
+    Hoy la web no clasifica con ningún modelo: esto espera al mío.
     """
     clasificacion = Classification(
         email_id=email_id,

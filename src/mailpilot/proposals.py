@@ -72,6 +72,8 @@ def generar_propuestas(session: Session, limit: int = 100) -> int:
     2. Si ya tiene una pendiente, tampoco. Esto además lo garantiza el índice
        único parcial de PostgreSQL, no solo este código.
 
+    Hoy la web no clasifica con ningún modelo: esto espera al mío.
+
     Por ahora solo propone CATEGORIZE. Proponer papelera llegará cuando exista
     la ejecución real y se pueda probar de punta a punta.
     """
@@ -95,7 +97,9 @@ def generar_propuestas(session: Session, limit: int = 100) -> int:
     return _guardar_propuestas(session, propuestas, "proposals_generated")
 
 
-def crear_propuestas_en_blanco(session: Session, limit: int = 50) -> int:
+def crear_propuestas_en_blanco(
+    session: Session, limit: int = 50, solo: set[str] | None = None
+) -> int:
     """
     Crea propuestas SIN categoría, para que la usuaria etiquete desde cero.
 
@@ -110,6 +114,9 @@ def crear_propuestas_en_blanco(session: Session, limit: int = 50) -> int:
     es el dato: `category IS NULL` marca para siempre las etiquetas que son
     100 % humanas, sin ninguna propuesta que las haya podido anclar.
 
+    `solo` limita la búsqueda a esos ids de Gmail. Lo usa «Cargar correos» para
+    preparar los recién llegados sin sacar a la lista los que están apartados.
+
     Reutiliza toda la maquinaria que ya existe: los chips, `decidir_propuesta`,
     el audit log y la cola de pendientes funcionan igual. En la pantalla, como
     ningún chip queda marcado como "lo que dijo el modelo", cada clic entra por
@@ -120,11 +127,12 @@ def crear_propuestas_en_blanco(session: Session, limit: int = 50) -> int:
     """
     con_propuesta = select(ActionProposal.email_id)
 
+    consulta = select(Email).where(Email.id.not_in(con_propuesta), ~Email.en_papelera)
+    if solo is not None:
+        consulta = consulta.where(Email.gmail_message_id.in_(solo))
+
     correos = session.scalars(
-        select(Email)
-        .where(Email.id.not_in(con_propuesta), ~Email.en_papelera)
-        .order_by(Email.received_at.desc())
-        .limit(limit)
+        consulta.order_by(Email.received_at.desc()).limit(limit)
     )
     propuestas = [
         ActionProposal(

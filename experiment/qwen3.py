@@ -1,5 +1,8 @@
 """
-Clasificación de correos con un LLM local (Ollama).
+qwen3: el rival del experimento. Clasifica correos con un LLM local (Ollama).
+
+La web no lo usa. Aquí sirve para que mi modelo tenga contra quién medirse:
+los dos clasifican los mismos correos y se mira quién acierta más.
 
 El contenido de los correos NUNCA sale de esta máquina: Ollama corre en local
 y no se llama a ningún proveedor externo.

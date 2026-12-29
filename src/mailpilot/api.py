@@ -12,17 +12,23 @@ Arrancar en desarrollo:
     uvicorn mailpilot.api:app --reload
 """
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from googleapiclient.errors import HttpError
 
-from mailpilot import gmail_actions, jobs, web
+from mailpilot import gmail_actions, web
 from mailpilot.auth import NecesitaReautenticacion
 from mailpilot.db import get_session
-from mailpilot.gmail import fetch_body, get_service, ids_en_papelera
+from mailpilot.gmail import (
+    fetch_body,
+    fetch_messages,
+    get_service,
+    ids_en_papelera,
+    list_message_ids,
+)
 from mailpilot.models import (
     ActionProposal,
     Email,
@@ -37,10 +43,11 @@ from mailpilot.gmail_queue import (
     encolar_accion,
     pedir_recuperacion,
 )
-from mailpilot.emails import sincronizar_papelera
+from mailpilot.emails import ids_desconocidos, sincronizar_papelera, upsert_emails
 from mailpilot.proposals import (
     PropuestaNoDecidida,
     PropuestaYaDecidida,
+    crear_propuestas_en_blanco,
     decidir_propuesta,
     rectificar_decision,
 )
@@ -435,48 +442,38 @@ def execute_actions(
 
 # ---------------------------------------------------------------------------
 # Cargar correos nuevos (el botón del dashboard)
-#
-# Traer de Gmail es rápido; clasificar son ~10 s por correo. Un lote de 100 se
-# va a veinte minutos, así que la petición solo ARRANCA el trabajo y contesta.
-# El progreso se consulta aparte. Ver `mailpilot/jobs.py`.
 # ---------------------------------------------------------------------------
 
 
-@app.post("/jobs/load", tags=["cargar"])
+@app.post("/emails/load", tags=["correos"])
 def cargar_correos(
-    tareas: BackgroundTasks,
-    limit: int = Query(jobs.MAXIMO_POR_TANDA, ge=1, le=jobs.MAXIMO_POR_TANDA),
+    limit: int = Query(100, ge=1, le=100),
+    session: Session = Depends(get_session),
 ) -> dict:
     """
-    Trae correos nuevos de Gmail y los deja clasificados y listos para revisar.
+    Trae los correos más recientes de Gmail y deja los nuevos por clasificar.
 
-    Contesta al instante: lo que devuelve es "he empezado", no "ya está".
+    Ningún modelo opina: cada correo nuevo entra con una propuesta en blanco y
+    la categoría la eliges tú.
 
-    Las credenciales se piden AQUÍ, antes de soltar el trabajo al fondo. Si el
-    token ha caducado —cada 7 días, con el OAuth en modo Testing—, sale un 503
-    con la instrucción exacta en vez de una barra de progreso que se queda
-    congelada sin decir por qué.
+    Solo salen en la lista los que MailPilot no conocía. Los que ya estaban
+    guardados sin propuesta siguen apartados: se preparan a propósito con
+    `experiment/label.py`.
 
-    Un solo trabajo a la vez. Dos tandas en paralelo se pisarían la cuenta del
-    progreso y clasificarían los mismos correos dos veces, así que la segunda
-    pulsación devuelve 409 en lugar de hacer daño en silencio.
+    La petición tarda lo que tarde Gmail, una llamada por correo. De ahí el
+    tope de 100.
     """
-    if jobs.hay_uno_corriendo():
+    servicio = _servicio_gmail()
+    try:
+        ids = list_message_ids(servicio, limit=limit)
+        correos = fetch_messages(servicio, ids)
+    except HttpError as error:
         raise HTTPException(
-            status_code=409, detail="Ya hay una carga en marcha. Espera a que termine."
-        )
+            status_code=502, detail=f"Gmail no devolvió los correos: {error}"
+        ) from error
 
-    service = _servicio_gmail()
-    tareas.add_task(jobs.cargar_y_clasificar, service, limit)
-    return {"arrancado": True, "limite": limit}
+    nuevos = ids_desconocidos(session, ids)   # antes de guardarlos
+    upsert_emails(session, correos)
+    creadas = crear_propuestas_en_blanco(session, limit=limit, solo=nuevos)
 
-
-@app.get("/jobs/status", tags=["cargar"])
-def estado_carga() -> dict:
-    """
-    Cómo va la carga: porcentaje y segundos que quedan.
-
-    El dashboard lo consulta cada pocos segundos. Es de solo lectura y no toca
-    la base de datos, así que preguntarlo mucho no cuesta nada.
-    """
-    return jobs.estado_actual()
+    return {"nuevos": creadas}
