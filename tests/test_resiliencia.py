@@ -17,8 +17,6 @@ from googleapiclient.errors import HttpError
 from mailpilot import auth, gmail_actions
 from mailpilot.models import (
     AuditLog,
-    Category,
-    GmailAction,
     GmailActionStatus,
     GmailActionType,
 )
@@ -63,7 +61,7 @@ def test_sin_navegador_disponible_avisa_en_vez_de_bloquear(monkeypatch, tmp_path
         auth.get_credentials(interactivo=False)
 
     # El mensaje tiene que decir QUÉ hacer, no solo que algo va mal.
-    assert "scripts/test_auth.py" in str(fallo.value)
+    assert "scripts/connect_gmail.py" in str(fallo.value)
 
 
 def test_los_scripts_si_pueden_abrir_el_navegador(monkeypatch, tmp_path):

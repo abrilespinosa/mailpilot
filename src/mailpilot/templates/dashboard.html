@@ -1,5 +1,8 @@
 {#
-  Dashboard de MailPilot.
+  Dashboard de MailPilot: QUÉ hay en la página.
+
+  Cómo se ve está en static/dashboard.css y qué pasa al pulsar, en
+  static/dashboard.js.
 
   NOTA DE SEGURIDAD -- LEER ANTES DE TOCAR NADA AQUÍ:
 
@@ -24,340 +27,141 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MailPilot — revisar propuestas</title>
-  {% if favicon %}<link rel="icon" href="{{ favicon }}">{% endif %}
-  <style>
-    /* Los dos colores de la marca. Todo lo demás sale de ellos: los grises
-       llevan una pizca de azul para que no desentonen con el marino. */
-    :root {
-      --azul:   #1D4ED8;
-      --marino: #021237;
-
-      --fondo: #f4f6fb;
-      --tarjeta: #ffffff;
-      --borde: #dde3ef;
-      --texto: var(--marino);
-      --suave: #5a6480;
-      --acento: var(--azul);
-      --ok: #15803d;
-      --no: #b91c1c;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        /* En oscuro el marino pasa de ser el texto a ser el fondo entero.
-           El acento se aclara: #1D4ED8 sobre #021237 son dos azules oscuros
-           y el texto encima no se leería. */
-        --fondo: var(--marino);
-        --tarjeta: #0a1c47;
-        --borde: #172a5e;
-        --texto: #e9edf8;
-        --suave: #94a1c2;
-        --acento: #5b87f5;
-        --ok: #4ade80; --no: #f87171;
-      }
-    }
-
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; padding: 2rem 1rem 4rem;
-      background: var(--fondo); color: var(--texto);
-      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    }
-    main { max-width: 780px; margin: 0 auto; }
-
-    .cabecera { display: flex; align-items: center; gap: .7rem; margin-bottom: .35rem; }
-    /* Alto fijo y ancho automático: una imagen apaisada o cuadrada encajan
-       igual sin deformarse. max-width evita que un logo muy ancho desborde
-       en el móvil. */
-    .cabecera img { height: 38px; width: auto; max-width: 100%; display: block; }
-    h1 { font-size: 1.5rem; margin: 0; letter-spacing: -.01em; }
-    .lema { color: var(--suave); margin: 0 0 1.5rem; font-size: .9rem; }
-
-    /* Barra de estadísticas */
-    .stats {
-      display: flex; flex-wrap: wrap; gap: 1.5rem;
-      padding: 1rem 1.25rem; margin-bottom: 1.5rem;
-      background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px;
-    }
-    .stat b { display: block; font-size: 1.35rem; font-weight: 600; }
-    .stat span { color: var(--suave); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
-
-    /* Tarjeta de propuesta */
-    .propuesta {
-      background: var(--tarjeta); border: 1px solid var(--borde);
-      border-radius: 10px; padding: 1.1rem 1.25rem; margin-bottom: .9rem;
-      transition: opacity .25s, transform .25s;
-    }
-    .propuesta.resuelta { opacity: 0; transform: translateY(-6px); }
-    /* Ya resuelta en alguno de los dos ejes: categorizada, tirada, o las dos.
-       NO se quita de la pantalla. Quitarla se llevaba por delante el otro
-       gesto —categorizar hacía desaparecer el botón de papelera— y dejaba sin
-       arreglo un clic equivocado. Atenuada para ver de un vistazo lo que
-       queda, y entera otra vez al pasar por encima. */
-    .propuesta.tirada, .propuesta.decidida { opacity: .5; }
-    .propuesta.tirada:hover, .propuesta.decidida:hover { opacity: 1; }
-    #siguientes {
-      font: inherit; cursor: pointer; padding: .6rem 1.4rem;
-      border-radius: 8px; border: 1px solid var(--acento);
-      background: var(--acento); color: #fff; font-weight: 600;
-    }
-    .meta { display: flex; justify-content: space-between; gap: 1rem; font-size: .82rem; color: var(--suave); }
-    .remitente { font-weight: 600; color: var(--texto); overflow-wrap: anywhere; }
-    .asunto { font-weight: 600; margin: .45rem 0 .3rem; overflow-wrap: anywhere; }
-    .extracto { color: var(--suave); font-size: .88rem; margin: 0 0 .9rem; overflow-wrap: anywhere; }
-
-    .vermas {
-      background: none; border: 0; padding: 0; margin: 0 0 .9rem;
-      color: var(--suave); font-size: .8rem; cursor: pointer; text-decoration: underline;
-    }
-    .vermas:hover { color: var(--texto); }
-    /* El cuerpo puede ser larguísimo: se le pone techo y scroll propio en vez
-       de dejar que estire la tarjeta y empuje los chips fuera de la pantalla. */
-    .cuerpo {
-      max-height: 22rem; overflow-y: auto; margin: 0 0 1rem;
-      padding: .7rem .8rem; background: var(--fondo); border: 1px solid var(--borde);
-      border-radius: 6px; font-size: .82rem; line-height: 1.5;
-      white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit;
-    }
-
-    /* Lo que dijo el modelo */
-    .razon {
-      border-left: 3px solid var(--borde); padding: .35rem 0 .35rem .75rem;
-      margin: 0 0 1rem; font-size: .85rem; color: var(--suave); overflow-wrap: anywhere;
-    }
-    .razon b { color: var(--texto); font-weight: 600; }
-
-    /* Chips de categoría */
-    .acciones { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-    .chip {
-      font: inherit; font-size: .82rem; cursor: pointer;
-      padding: .35rem .7rem; border-radius: 999px;
-      border: 1px solid var(--borde); background: transparent; color: var(--texto);
-    }
-    .chip:hover { border-color: var(--acento); color: var(--acento); }
-    .chip.propuesta-actual {
-      background: var(--acento); border-color: var(--acento); color: #fff; font-weight: 600;
-    }
-    .chip.propuesta-actual:hover { color: #fff; opacity: .9; }
-    .descartar { margin-left: auto; border: none; background: none; color: var(--suave);
-                 font: inherit; font-size: .82rem; cursor: pointer; text-decoration: underline; }
-    .descartar:hover { color: var(--no); }
-    .propuesta[data-ocupada] .chip, .propuesta[data-ocupada] .descartar {
-      pointer-events: none; opacity: .5;
-    }
-
-    .aviso { margin-top: .75rem; font-size: .82rem; color: var(--no); }
-    .guardado { margin-top: .75rem; font-size: .82rem; color: var(--ok); }
-    .pestanas { display: flex; gap: 1.25rem; margin-bottom: 1.25rem; font-size: .9rem; }
-    .pestanas a { color: var(--suave); text-decoration: none; padding-bottom: .3rem; }
-    .pestanas a.activa { color: var(--acento); font-weight: 600; border-bottom: 2px solid var(--acento); }
-    .veredicto { font-size: .82rem; color: var(--suave); margin: 0 0 .8rem; }
-    .veredicto b { color: var(--texto); }
-    .veredicto.corregida b:last-child { color: var(--acento); }
-    .paginacion { display: flex; gap: 1.25rem; align-items: center; justify-content: center;
-                  color: var(--suave); font-size: .85rem; margin-top: 1.5rem; }
-    .paginacion a { color: var(--acento); }
-    /* La papelera se separa de los chips con una línea: son dos preguntas
-       distintas y la interfaz tiene que decirlo sin que nadie lo explique. */
-    .papelera-fila {
-      display: flex; align-items: center; gap: .7rem; flex-wrap: wrap;
-      margin-top: .85rem; padding-top: .75rem; border-top: 1px solid var(--borde);
-    }
-    .papelera {
-      font: inherit; font-size: .82rem; cursor: pointer;
-      padding: .3rem .7rem; border-radius: 6px;
-      border: 1px solid var(--borde); background: transparent; color: var(--suave);
-    }
-    .papelera:hover { border-color: var(--no); color: var(--no); }
-    .papelera.pedida { border-color: var(--no); color: var(--no); font-weight: 600; }
-    .papelera-nota { font-size: .76rem; color: var(--suave); }
-    .barra-acciones {
-      display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
-      background: var(--tarjeta); border: 1px solid var(--acento);
-      border-radius: 10px; padding: .85rem 1.15rem; margin-bottom: 1.25rem;
-    }
-    .barra-acciones b { color: var(--acento); }
-    /* La barra de progreso. Un div dentro de otro: el de fuera es el carril y
-       el de dentro se estira. Sin dependencias ni <progress>, que no se puede
-       estilar igual en todos los navegadores. */
-    .barra-progreso {
-      height: 8px; border-radius: 999px; overflow: hidden;
-      background: var(--borde); margin: -.75rem 0 1.25rem;
-    }
-    .barra-progreso .relleno {
-      height: 100%; width: 0; background: var(--acento);
-      /* La transición es lo que hace que avance en vez de dar saltos. */
-      transition: width .4s ease;
-    }
-    .ejecutar {
-      font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer;
-      padding: .45rem 1rem; border-radius: 8px; border: none;
-      background: var(--acento); color: #fff; margin-left: auto;
-    }
-    .ejecutar:disabled { opacity: .55; cursor: default; }
-    .modo-ciego {
-      background: var(--tarjeta); border: 1px dashed var(--acento);
-      border-radius: 10px; padding: .8rem 1.1rem; margin-bottom: 1.5rem; font-size: .87rem;
-    }
-    .modo-ciego b { color: var(--acento); }
-    .modo-ciego a { color: var(--suave); }
-    .vacio { text-align: center; color: var(--suave); padding: 3rem 1rem; }
-    footer { margin-top: 2rem; font-size: .8rem; color: var(--suave); text-align: center; }
-  </style>
+  <link rel="icon" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/dashboard.js" defer></script>
 </head>
-<body>
-<main>
-  {# El logo solo se pinta si el archivo existe (ver web.buscar_asset). Sin
-     imagen queda el título en texto: nada de iconos rotos.
+{# data-ciego: el JavaScript lo lee de aquí para apuntar, con cada decisión, si
+   se tomó sin ver la propuesta del modelo. #}
+<body data-ciego="{{ '1' if ciego else '0' }}">
+<header class="cabecera">
+  <div class="ancho">
+  {# <picture> cambia de archivo según el tema del sistema sin una línea de
+     JavaScript: sobre el fondo oscuro hace falta un azul más claro.
 
-     Va DENTRO del h1, no al lado, por dos motivos: el título de la página
-     sigue siendo uno solo para un lector de pantalla (que lee el alt), y no
-     se repite la palabra "MailPilot" en imagen y en texto.
-
-     <picture> cambia de archivo según el tema del sistema sin una línea de
-     JavaScript. Hace falta porque el logo claro lleva el texto en marino y
-     sobre el fondo oscuro no se leería. #}
-  <div class="cabecera">
-    <h1>
-      {% if logo %}
-        <picture>
-          {% if logo_oscuro %}
-            <source srcset="{{ logo_oscuro }}" media="(prefers-color-scheme: dark)">
-          {% endif %}
-          <img src="{{ logo }}" alt="MailPilot">
-        </picture>
-      {% else %}
-        MailPilot
-      {% endif %}
+     logo.svg es solo el sobre, sin letras. Por eso el nombre va escrito al
+     lado y el alt está vacío: si no, un lector de pantalla lo diría dos veces. #}
+    <h1 class="marca">
+      <picture>
+        <source srcset="/static/logo-dark.svg" media="(prefers-color-scheme: dark)">
+        <img src="/static/logo.svg" alt="">
+      </picture>
+      MailPilot
     </h1>
+
+    <nav class="pestanas">
+      <a href="/" class="{% if vista == 'pendientes' %}activa{% endif %}">Pendientes</a>
+      <a href="/clasificados" class="{% if vista == 'clasificados' %}activa{% endif %}">Clasificado</a>
+      <a href="/papelera" class="{% if vista == 'papelera' %}activa{% endif %}">Papelera</a>
+    </nav>
+
+    <button class="boton" id="cargar">Cargar correos</button>
   </div>
-  <p class="lema">La IA propone. Tú decides. Nada se ejecuta sin tu visto bueno.</p>
+</header>
 
-  <nav class="pestanas">
-    <a href="/" class="{% if vista == 'pendientes' %}activa{% endif %}">Pendientes</a>
-    <a href="/clasificados" class="{% if vista == 'clasificados' %}activa{% endif %}">Clasificado</a>
-    <a href="/papelera" class="{% if vista == 'papelera' %}activa{% endif %}">Papelera</a>
-  </nav>
+<main class="ancho">
+  {# Lo que cuenta el botón «Cargar correos». Lo rellena el JavaScript. #}
+  <div class="nota" id="zona-carga" role="status" hidden></div>
 
-  {% if ciego %}
-    <div class="modo-ciego">
-      <b>Modo ciego.</b> No se te enseña lo que propuso el modelo: elige la
-      categoría que darías tú. Así tu etiqueta no queda anclada a su respuesta y
-      sirve para medir de verdad.
-      <br><a href="/?ciego=0">ver lo que propuso el modelo</a>
-      — solo si estás atascada: mirarlo hace que ese correo deje de contar
-      como medición.
-    </div>
-  {% endif %}
-
-  {# La cola de acciones. Es lo que separa "he decidido" de "Gmail ha
-     cambiado": mientras estén aquí, todavía no ha pasado nada en tu cuenta. #}
-  {# Decisiones tomadas antes de que existiera el eje de acciones. Sin este
-     botón habría que volver a pulsar correo por correo algo ya decidido. #}
-  {% if sin_aplicar and not ciego %}
-    <div class="barra-acciones">
-      <span>
-        <b>{{ sin_aplicar }}</b> decisiones tuyas todavía no tienen etiqueta en Gmail.
-      </span>
-      <button class="ejecutar" id="recuperar">Preparar las {{ sin_aplicar }}</button>
-    </div>
-  {% endif %}
-
-  {# Cargar correos nuevos sin pasar por la terminal.
-
-     La barra de progreso empieza escondida y la enseña el JavaScript. No se
-     pinta en el servidor porque su contenido cambia cada dos segundos, y
-     recargar la página entera para mover una barra sería absurdo. #}
-  <div class="barra-acciones" id="zona-carga">
-    <span id="carga-texto">Trae correos nuevos de Gmail y los deja clasificados.</span>
-    <button class="ejecutar" id="cargar">Cargar correos</button>
-  </div>
-  <div class="barra-progreso" id="progreso" hidden>
-    <div class="relleno" id="progreso-relleno"></div>
-  </div>
-
-  {# Se ve TAMBIÉN en modo ciego: un contador de acciones no delata lo que
-     propuso el modelo, y sin él no se podía aplicar a Gmail sin salir del
-     modo ciego, que es justo lo que hacía inservible medir mientras trabajas. #}
-  {% if acciones.pendientes %}
-    <div class="barra-acciones">
-      <span>
-        <b>{{ acciones.pendientes }}</b> acciones esperando.
-        Todavía <b>no</b> ha cambiado nada en Gmail.
-      </span>
-      <button class="ejecutar" id="ejecutar">Aplicar en Gmail</button>
-    </div>
-  {% endif %}
-  {% if acciones.fallidas %}
-    <div class="barra-acciones" style="border-color: var(--no)">
-      <span>{{ acciones.fallidas }} acciones fallaron. Mira el audit log.</span>
-    </div>
-  {% endif %}
-
-  <section class="stats">
-    <div class="stat"><b>{{ stats.pendientes }}</b><span>pendientes</span></div>
-    <div class="stat"><b>{{ stats.aprobadas }}</b><span>aprobadas</span></div>
-    <div class="stat"><b>{{ stats.corregidas }}</b><span>corregidas</span></div>
-    <div class="stat"><b>{{ stats.rechazadas }}</b><span>descartadas</span></div>
-    {# En modo ciego el acierto acumulado tampoco se enseña: ver cómo sube o
-       baja mientras etiquetas es otra forma de anclaje, más lenta pero igual. #}
-    {% if not ciego %}
-      <div class="stat">
-        <b>{% if stats.acierto is none %}—{% else %}{{ "%.0f"|format(stats.acierto * 100) }} %{% endif %}</b>
-        <span>acierto real</span>
-      </div>
+  <div class="titular">
+    <h2 id="titulo">
+      {%- if vista == 'clasificados' %}Clasificado
+      {%- elif vista == 'papelera' %}Papelera
+      {%- elif total == 0 %}Todo clasificado
+      {%- elif total == 1 %}Queda 1 correo
+      {%- else %}Quedan {{ total }} correos
+      {%- endif -%}
+    </h2>
+    {# Solo si hay algo que ocultar: en las propuestas en blanco ningún modelo
+       ha opinado. #}
+    {% if ciego and propuestas|selectattr("category")|list %}
+      <p class="modo-ciego">
+        Modo ciego: la propuesta del modelo está oculta.
+        <a href="/?ciego=0" title="Si la miras, lo que decidas deja de servir para medir al modelo">Verla</a>
+      </p>
     {% endif %}
-  </section>
+  </div>
+
+  {% if acciones.fallidas %}
+    <p class="nota fallo">
+      {{ acciones.fallidas }} {{ 'acción no se pudo' if acciones.fallidas == 1 else 'acciones no se pudieron' }}
+      aplicar en Gmail. El motivo está en la tabla <code>gmail_actions</code>.
+    </p>
+  {% endif %}
+
+  {% if acciones.ya_no_existen %}
+    <p class="nota fallo">
+      {{ acciones.ya_no_existen }} {{ 'correo ya no está' if acciones.ya_no_existen == 1 else 'correos ya no están' }}
+      en Gmail. Ábrelos y pulsa «Descartar propuesta» para quitarlos de la lista.
+    </p>
+  {% endif %}
+
+  {# En modo ciego el acierto acumulado tampoco se enseña: ver cómo sube o
+     baja mientras etiquetas es otra forma de anclaje, más lenta pero igual. #}
+  {% if not ciego and vista != 'papelera' %}
+    <p class="stats">
+      <b>{{ stats.aprobadas }}</b> aprobadas, <b>{{ stats.corregidas }}</b> corregidas,
+      <b>{{ stats.rechazadas }}</b> descartadas.
+      {% if stats.acierto is not none %}
+        <b>{{ "%.0f"|format(stats.acierto * 100) }} %</b> de acierto real.
+      {% endif %}
+    </p>
+  {% endif %}
 
   {% if vista == 'papelera' %}
-    <div class="barra-acciones">
+    <div class="nota">
       <span>
         Lo que está hoy en la papelera de Gmail: lo que tiró MailPilot y lo que
         tiraste tú a mano. Reversible 30 días.
       </span>
-      <button class="ejecutar" id="sincronizar">Sincronizar con Gmail</button>
+      <button class="boton" id="sincronizar">Sincronizar con Gmail</button>
     </div>
 
     {% if not papelera %}
       <p class="vacio">La papelera está vacía, o falta sincronizar con Gmail.</p>
     {% else %}
+      <div class="lista">
       {% for correo in papelera %}
+        {% set tuya = correo.proposals[0].final_category if correo.proposals else none %}
         <article class="propuesta">
-          <div class="meta">
-            <span class="remitente">{{ correo.sender }}</span>
-            <span>{{ correo.received_at.strftime("%d %b %Y, %H:%M") }}</span>
-          </div>
-          <p class="asunto">{{ correo.subject }}</p>
-          <p class="extracto">{{ correo.snippet }}</p>
-          <p class="veredicto">
-            En la papelera.
-            {% if correo.proposals and correo.proposals[0].final_category %}
-              Estaba clasificado como <b>{{ correo.proposals[0].final_category.value }}</b>,
-              y esa clasificación se conserva para medir al modelo.
-            {% else %}
-              Sin clasificar.
-            {% endif %}
-          </p>
-
+          <details name="correo">
+            <summary>
+              <span class="quien">
+                <span class="asunto">{{ correo.subject }}</span>
+                <span class="remitente">{{ correo.sender }}</span>
+              </span>
+              <span class="estado">{{ correo.received_at.strftime("%d/%m/%Y") }}</span>
+            </summary>
+            <div class="cuerpo-tarjeta">
+              <p class="extracto">{{ correo.snippet }}</p>
+              <p class="veredicto">
+                {% if tuya %}
+                  Estaba clasificado como <b>{{ tuya|nombre|lower }}</b>,
+                  y esa clasificación se conserva para medir al modelo.
+                {% else %}
+                  Sin clasificar.
+                {% endif %}
+                Si lo recuperas, vuelve
+                {%- if "INBOX" in (correo.raw_labels or []) %} a Recibidos{% else %} sin archivar{% endif %}
+                {%- if tuya %}, con su etiqueta <b>{{ tuya|nombre }}</b>{% endif %}.
+              </p>
+            </div>
+          </details>
           <div class="papelera-fila">
-            <button class="papelera" data-recuperar="1"
-                    data-email-id="{{ correo.id }}">↩ recuperar</button>
-            <span class="papelera-nota">
-              vuelve
-              {%- if "INBOX" in (correo.raw_labels or []) %} a Recibidos{% else %} sin archivar{% endif %}
-              {%- if correo.proposals and correo.proposals[0].final_category %},
-              con su etiqueta <b>{{ correo.proposals[0].final_category.value }}</b>{% endif %}
-            </span>
+            <button class="boton" data-recuperar="1"
+                    data-email-id="{{ correo.id }}">Recuperar</button>
           </div>
         </article>
       {% endfor %}
+      </div>
 
       <p class="paginacion">
         {% if offset > 0 %}
-          <a href="/papelera?offset={{ offset - limit }}&limit={{ limit }}">← anteriores</a>
+          <a href="/papelera?offset={{ offset - limit }}&limit={{ limit }}">Anteriores</a>
         {% endif %}
         <span>{{ offset + 1 }}–{{ offset + papelera|length }} de {{ total }}</span>
         {% if offset + limit < total %}
-          <a href="/papelera?offset={{ offset + limit }}&limit={{ limit }}">siguientes →</a>
+          <a href="/papelera?offset={{ offset + limit }}&limit={{ limit }}">Siguientes</a>
         {% endif %}
       </p>
     {% endif %}
@@ -368,11 +172,11 @@
         Todavía no has clasificado nada.
       {% else %}
         No hay nada pendiente.<br>
-        Ejecuta <code>python scripts/ingest.py</code>, <code>classify.py</code>
-        y <code>propose.py</code> para traer correos nuevos.
+        Pulsa «Cargar correos» para traer los nuevos de Gmail.
       {% endif %}
     </p>
   {% else %}
+    <div class="lista">
     {% for p in propuestas %}
       {# El chip resaltado NO es el mismo en las dos vistas: en pendientes es
          lo que propone el modelo, en revisadas es lo que elegiste tú. `marcada`
@@ -383,38 +187,54 @@
          decisión (qué se puede hacer, qué se guarda) lo aplica el servidor. #}
       <article class="propuesta" data-id="{{ p.id }}" data-email-id="{{ p.email_id }}"
                {% if vista == 'clasificados' %}data-rectificar="1"{% endif %}>
-        <div class="meta">
-          <span class="remitente">{{ p.email.sender }}</span>
-          <span>{{ p.email.received_at.strftime("%d %b %Y, %H:%M") }}</span>
-        </div>
-
-        <p class="asunto">{{ p.email.subject }}</p>
+        {# <details> pliega y despliega sin JavaScript. Como todos llevan el
+           mismo `name`, el navegador solo deja uno abierto a la vez. En
+           pendientes el primero llega ya abierto, listo para decidir. #}
+        <details name="correo" {% if vista == 'pendientes' and loop.first %}open{% endif %}>
+        <summary>
+          <span class="quien">
+            <span class="asunto">{{ p.email.subject }}</span>
+            <span class="remitente">{{ p.email.sender }}</span>
+          </span>
+          <span class="estado">
+            {% if vista == 'clasificados' %}
+              <span class="etiqueta puesta">{{ p.final_category|nombre if p.final_category else 'Descartado' }}</span>
+            {% else %}
+              <span class="etiqueta">{{ p.email.received_at.strftime("%d/%m/%Y") }}</span>
+            {% endif %}
+            <span class="marca-tirada">Se tirará</span>
+          </span>
+        </summary>
+        <div class="cuerpo-tarjeta">
         <p class="extracto">{{ p.email.snippet }}</p>
 
         {# El cuerpo no está en la base de datos: se pide a Gmail al pulsar.
            El <pre> se rellena con textContent desde el JavaScript, nunca con
            innerHTML — es texto que escribe un desconocido. #}
-        <button class="vermas" data-vermas="1">▾ ver el correo entero</button>
         <pre class="cuerpo" hidden></pre>
 
         {% if p.reason and not ciego %}
           <p class="razon">
             <b>El modelo dice:</b> {{ p.reason }}
             {% if p.confidence is not none %}
-              <em>(confianza {{ "%.2f"|format(p.confidence) }}, no es fiable como umbral)</em>
+              (confianza {{ "%.2f"|format(p.confidence) }}, no es fiable como umbral)
             {% endif %}
           </p>
         {% endif %}
 
+        {# `p.category` vacía significa que el modelo no opinó: son las
+           etiquetas puestas a mano, sin propuesta que comparar. #}
         {% if vista == 'clasificados' %}
-          <p class="veredicto {% if p.category != p.final_category and p.final_category %}corregida{% endif %}">
-            {% if not p.final_category %}
-              Descartada. El modelo proponía <b>{{ p.category.value }}</b>.
+          <p class="veredicto {% if p.category and p.final_category and p.category != p.final_category %}corregida{% endif %}">
+            {% if not p.category %}
+              Decidido por ti: el modelo no opinó.
+            {% elif not p.final_category %}
+              Descartada. El modelo proponía <b>{{ p.category|nombre|lower }}</b>.
             {% elif p.category == p.final_category %}
-              Le diste la razón: <b>{{ p.final_category.value }}</b>.
+              Le diste la razón: <b>{{ p.final_category|nombre|lower }}</b>.
             {% else %}
-              El modelo dijo <b>{{ p.category.value }}</b>, tú elegiste
-              <b>{{ p.final_category.value }}</b>.
+              El modelo dijo <b>{{ p.category|nombre|lower }}</b>, tú elegiste
+              <b>{{ p.final_category|nombre|lower }}</b>.
             {% endif %}
           </p>
         {% endif %}
@@ -428,13 +248,18 @@
             <button class="chip {% if categoria == marcada and not ciego %}propuesta-actual{% endif %}"
                     data-categoria="{{ categoria.value }}"
                     {% if categoria == p.category %}data-propuesta="1"{% endif %}>
-              {% if categoria == marcada and not ciego %}✓ {% endif %}{{ categoria.value }}
+              {{ categoria|nombre }}
             </button>
           {% endfor %}
-          <button class="descartar" data-rechazar="1">descartar</button>
         </div>
+        <div class="otras">
+          <button class="boton" data-vermas="1">Leer entero</button>
+          <button class="boton descartar" data-rechazar="1">Descartar propuesta</button>
+        </div>
+        </div>
+        </details>
 
-        {# LA PAPELERA VA EN SU PROPIA FILA, no entre los chips.
+        {# LA PAPELERA VA APARTE, no entre los chips.
            ADR 002: clasificar y tirar son dos preguntas distintas. Un correo
            puede ser `promociones` y estar perfectamente clasificado, y aun así
            sobrar. Meter "papelera" como un chip más obligaría a elegir entre
@@ -449,502 +274,49 @@
            Tirar no delata la propuesta del modelo, que es lo único que el modo
            ciego tiene que ocultar. #}
         <div class="papelera-fila">
-          <button class="papelera" data-papelera="1">🗑 a la papelera</button>
-          <span class="papelera-nota">reversible 30 días · no borra nada para siempre</span>
+          <button class="boton papelera" data-papelera="1"
+                  title="Reversible 30 días. No borra nada para siempre.">Tirar</button>
         </div>
       </article>
     {% endfor %}
+    </div>
 
     {% if vista == 'clasificados' %}
       <p class="paginacion">
         {% if offset > 0 %}
-          <a href="/clasificados?offset={{ offset - limit }}&limit={{ limit }}">← anteriores</a>
+          <a href="/clasificados?offset={{ offset - limit }}&limit={{ limit }}">Anteriores</a>
         {% endif %}
         <span>{{ offset + 1 }}–{{ offset + propuestas|length }} de {{ total }}</span>
         {% if offset + limit < total %}
-          <a href="/clasificados?offset={{ offset + limit }}&limit={{ limit }}">siguientes →</a>
+          <a href="/clasificados?offset={{ offset + limit }}&limit={{ limit }}">Siguientes</a>
         {% endif %}
       </p>
-    {% elif total > mostrando %}
-      <p class="vacio">
-        Mostrando {{ mostrando }} de {{ total }}.
-      </p>
+    {% elif total > propuestas|length %}
       <!-- Aparece solo cuando no queda nada por resolver en la pantalla. Es un
            botón y no una recarga automática a propósito: recargar sola te
            quitaría de delante tarjetas que quizá ibas a corregir. -->
       <p class="paginacion">
-        <button id="siguientes" hidden>siguientes {{ mostrando }} →</button>
+        <button class="boton" id="siguientes" hidden>Siguientes correos</button>
       </p>
     {% endif %}
   {% endif %}
-
-  <footer>
-    Ninguna de estas decisiones toca Gmail todavía: solo se guardan en la base
-    de datos. Cambian tu cuenta al pulsar «Aplicar en Gmail», nunca antes.
-  </footer>
 </main>
 
-<script>
-// En qué modo se está mirando esta página, pintado por el servidor.
-// Viaja con cada decisión para que quede registrado si la etiqueta se
-// puso viendo la propuesta del modelo o no. Sin este dato, un montón de
-// etiquetas mezcladas es indistinguible de un montón de etiquetas buenas.
-const CIEGO = {{ 'true' if ciego else 'false' }};
-
-// El dashboard NO tiene endpoints propios de escritura: habla con la misma API
-// JSON que usaría cualquier otro cliente. Si esta página desapareciera, las
-// Pide el cuerpo del correo a Gmail y lo enseña debajo del extracto.
-//
-// Se guarda en el propio nodo (`dataset.cargado`) para no volver a pedirlo:
-// plegar y desplegar es gratis a partir de la segunda vez.
-//
-// SEGURIDAD: el texto se mete con `textContent`. Con `innerHTML`, cualquiera
-// que te mande un correo con una etiqueta de imagen y un manejador onerror
-// ejecutaria codigo en esta pagina. Es el mismo motivo por el que la plantilla
-// nunca usa `|safe`, pero aqui no hay Jinja2 que lo haga por nosotros.
-// (Sin escribir la etiqueta literal: hay un test que exige que no haya
-// ninguna imagen en el HTML cuando no hay logo, y la caza por texto.)
-async function verCorreoEntero(boton) {
-  const tarjeta = boton.closest(".propuesta");
-  const caja = tarjeta.querySelector(".cuerpo");
-
-  if (caja.dataset.cargado) {
-    caja.hidden = !caja.hidden;
-    boton.textContent = caja.hidden ? "▾ ver el correo entero" : "▴ ocultar el correo";
-    return;
-  }
-
-  boton.disabled = true;
-  boton.textContent = "cargando…";
-  try {
-    const r = await fetch(`/emails/${tarjeta.dataset.emailId}/body`);
-    const cuerpo = await r.json();
-    if (!r.ok) throw new Error(cuerpo.detail || r.status);
-
-    caja.textContent = cuerpo.texto || "(este correo no tiene cuerpo)";
-    caja.dataset.cargado = "1";
-    caja.hidden = false;
-    boton.textContent = "▴ ocultar el correo";
-  } catch (error) {
-    // Un token caducado sale como 503 con el comando exacto. Enseñarlo aquí
-    // evita el "no funciona" sin causa: el aviso dice qué hay que hacer.
-    caja.textContent = `No se pudo traer el correo: ${error.message}`;
-    caja.hidden = false;
-    boton.textContent = "▾ reintentar";
-  } finally {
-    boton.disabled = false;
-  }
-}
-
-// reglas seguirían intactas en el servidor.
-document.addEventListener("click", (evento) => {
-  if (evento.target.id === "ejecutar") return aplicarEnGmail(evento.target);
-  if (evento.target.id === "recuperar") return recuperarAtrasadas(evento.target);
-  if (evento.target.id === "sincronizar") return sincronizar(evento.target);
-  if (evento.target.id === "siguientes") return siguientePagina();
-  if (evento.target.id === "cargar") return cargarCorreos(evento.target);
-
-  const rescate = evento.target.closest("[data-recuperar]");
-  if (rescate) return recuperar(rescate);
-
-  const vermas = evento.target.closest("[data-vermas]");
-  if (vermas) return verCorreoEntero(vermas);
-
-  const boton = evento.target.closest(".chip, .descartar, .papelera");
-  if (!boton) return;
-
-  const tarjeta = boton.closest(".propuesta");
-  if (tarjeta.dataset.ocupada) return;   // evita el doble clic nervioso
-
-  // La papelera no decide la categoría ni quita la tarjeta de la lista: son
-  // dos preguntas y las dos siguen abiertas.
-  if (boton.dataset.papelera) return pedirPapelera(tarjeta, boton);
-
-  // En "ya revisadas" todo clic es una rectificación: la propuesta ya se
-  // decidió, así que approve/modify devolverían 409 a propósito.
-  if (tarjeta.dataset.rectificar) {
-    return rectificar(tarjeta, boton.dataset.rechazar ? null : boton.dataset.categoria);
-  }
-
-  if (boton.dataset.rechazar) return decidir(tarjeta, "reject");
-  // Pulsar la categoría que ya proponía el modelo es aceptarla; pulsar otra
-  // es corregirle. Un solo gesto para las dos cosas.
-  if (boton.dataset.propuesta) return decidir(tarjeta, "approve");
-  return decidir(tarjeta, "modify", boton.dataset.categoria);
-});
-
-async function pedirPapelera(tarjeta, boton) {
-  const emailId = tarjeta.dataset.emailId;
-
-  // EL BOTÓN ES UN INTERRUPTOR, no un gesto de ida.
-  //
-  // Antes, pedir la papelera no tenía deshacer aquí: había que irse a la
-  // pestaña de papelera y recuperar el correo, que además es una acción más
-  // cara (dos peticiones a Gmail en vez de ninguna). Un gesto destructivo sin
-  // deshacer a mano invita a no usarlo, y entonces la bandeja no se vacía.
-  //
-  // Cancelar es barato porque LA PAPELERA AÚN NO HA PASADO: es una fila
-  // pendiente esperando a «Aplicar en Gmail». Se borra y Gmail ni se entera.
-  const cancelando = boton.classList.contains("pedida");
-  const ruta = cancelando ? `/emails/${emailId}/trash/cancel` : `/emails/${emailId}/trash`;
-
-  try {
-    const respuesta = await fetch(ruta, { method: "POST" });
-    if (!respuesta.ok) {
-      const queja = cancelando ? "No se pudo cancelar" : "No se pudo pedir";
-      return avisar(tarjeta, `${queja} (${respuesta.status}).`);
-    }
-
-    boton.classList.toggle("pedida", !cancelando);
-    boton.textContent = cancelando
-      ? "🗑 a la papelera"
-      : "🗑 pedida — pulsa otra vez para deshacer";
-
-    // Igual que al categorizar: la tarjeta se queda, con los chips a mano.
-    // "Lo tiro" no responde a "qué es esto", y son dos preguntas (ADR 002).
-    tarjeta.classList.toggle("tirada", !cancelando);
-    if (cancelando) {
-      delete tarjeta.dataset.tirada;
-    } else {
-      tarjeta.dataset.tirada = "1";
-    }
-    revisarPantalla();
-  } catch (error) {
-    avisar(tarjeta, "No hay conexión con el servidor.");
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Cargar correos nuevos de Gmail
-//
-// El servidor contesta "he empezado" al instante, no "ya está": clasificar son
-// ~10 s por correo y ninguna petición HTTP aguanta un lote entero. Así que a
-// partir de ahí esto pregunta el progreso cada dos segundos.
-// ---------------------------------------------------------------------------
-
-let vigilante = null;
-
-async function cargarCorreos(boton) {
-  boton.disabled = true;
-  boton.textContent = "Cargando…";
-
-  try {
-    const respuesta = await fetch("/jobs/load", { method: "POST" });
-
-    if (!respuesta.ok) {
-      const cuerpo = await respuesta.json().catch(() => ({}));
-      // El 503 del token caducado llega aquí. Se enseña tal cual porque el
-      // servidor manda el comando exacto que hay que ejecutar, y esconderlo
-      // detrás de un "algo ha fallado" obligaría a ir a mirar los logs.
-      return pararCarga(cuerpo.detail || "No se ha podido empezar.", boton);
-    }
-
-    document.getElementById("progreso").hidden = false;
-    vigilante = setInterval(mirarProgreso, 2000);
-    mirarProgreso();
-  } catch (error) {
-    pararCarga("No hay conexión con el servidor.", boton);
-  }
-}
-
-async function mirarProgreso() {
-  let estado;
-  try {
-    estado = await (await fetch("/jobs/status")).json();
-  } catch (error) {
-    return; // un fallo suelto de red no debe matar la vigilancia
-  }
-
-  const texto = document.getElementById("carga-texto");
-  document.getElementById("progreso-relleno").style.width = estado.porcentaje + "%";
-
-  if (estado.ocupado) {
-    let linea = estado.mensaje;
-    if (estado.total) {
-      linea = `${estado.hechos} de ${estado.total} · ${estado.porcentaje} %`;
-      if (estado.segundos_restantes !== null) {
-        linea += ` · quedan ${formatearTiempo(estado.segundos_restantes)}`;
-      }
-    }
-    texto.textContent = linea;
-    return;
-  }
-
-  // Ha terminado o ha fallado: se deja de preguntar.
-  clearInterval(vigilante);
-  vigilante = null;
-
-  const boton = document.getElementById("cargar");
-  if (estado.estado === "error") {
-    return pararCarga(estado.mensaje, boton);
-  }
-
-  texto.textContent = estado.mensaje + " Recarga para verlos.";
-  boton.disabled = false;
-  boton.textContent = "Ver los nuevos";
-  // Recargar solo sería repetir el error del que ya escarmentamos: la página
-  // se llevaría por delante tarjetas que quizá estabas corrigiendo. Avanzar
-  // es un botón, siempre.
-  boton.id = "siguientes";
-}
-
-function pararCarga(mensaje, boton) {
-  if (vigilante) { clearInterval(vigilante); vigilante = null; }
-  document.getElementById("progreso").hidden = true;
-  document.getElementById("carga-texto").textContent = mensaje;
-  boton.disabled = false;
-  boton.textContent = "Cargar correos";
-}
-
-function formatearTiempo(segundos) {
-  if (segundos < 60) return `${segundos} s`;
-  const minutos = Math.round(segundos / 60);
-  return minutos === 1 ? "1 minuto" : `${minutos} minutos`;
-}
-
-// Si al abrir la página ya hay una carga en marcha —arrancada desde otra
-// pestaña, o antes de recargar—, se engancha a ella en vez de fingir que no
-// pasa nada.
-(async function engancharseSiYaVa() {
-  try {
-    const estado = await (await fetch("/jobs/status")).json();
-    if (!estado.ocupado) return;
-    document.getElementById("progreso").hidden = false;
-    const boton = document.getElementById("cargar");
-    boton.disabled = true;
-    boton.textContent = "Cargando…";
-    vigilante = setInterval(mirarProgreso, 2000);
-    mirarProgreso();
-  } catch (error) { /* sin conexión: la página funciona igual */ }
-})();
-
-// Pasa al siguiente lote y DEJA LA PÁGINA ARRIBA.
-//
-// Recargar a secas no bastaba: el navegador restaura la posición del scroll al
-// recargar, así que el lote nuevo aparecía con la vista clavada al final y
-// había que subir a mano cada vez. Y no vale con un scrollTo(0,0) antes de
-// recargar, porque la restauración ocurre DESPUÉS de cargar y lo pisa.
-//
-// `scrollRestoration = "manual"` le dice al navegador que no restaure nada en
-// esta entrada del historial. Aquí siempre es lo correcto: tras recargar, la
-// lista es otra —los ya decididos salen de la consulta de pendientes—, así que
-// conservar el scroll de la lista anterior no significa nada.
-function siguientePagina() {
-  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-  window.scrollTo(0, 0);
-  location.reload();
-}
-
-// Enseña el botón de "siguientes" cuando ya no queda nada sin resolver.
-//
-// Una tarjeta está resuelta si se ha categorizado O si se ha pedido tirarla.
-// Y esto NO recarga solo a propósito: la versión que recargaba sola se llevaba
-// de delante tarjetas que aún se podían corregir, que es peor que un clic de
-// más.
-function revisarPantalla() {
-  const boton = document.getElementById("siguientes");
-  if (!boton) return;
-  const queda = document.querySelector(
-    ".propuesta:not([data-tirada]):not([data-decidida])"
-  );
-  boton.hidden = queda !== null;
-}
-
-async function recuperar(boton) {
-  boton.disabled = true;
-  try {
-    const respuesta = await fetch(`/emails/${boton.dataset.emailId}/restore`,
-                                  { method: "POST" });
-    if (!respuesta.ok) throw new Error(respuesta.status);
-    // No desaparece de la lista: sigue en la papelera hasta que se aplique.
-    boton.classList.add("pedida");
-    boton.textContent = "↩ pedida — se aplicará al pulsar «Aplicar en Gmail»";
-  } catch (error) {
-    boton.disabled = false;
-    boton.textContent = "↩ no se pudo. Reintentar";
-  }
-}
-
-async function sincronizar(boton) {
-  boton.disabled = true;
-  boton.textContent = "Preguntando a Gmail…";
-  try {
-    const r = await (await fetch("/actions/sync-trash", { method: "POST" })).json();
-    boton.textContent = `${r.marcados} nuevos, ${r.rescatados} rescatados`;
-    setTimeout(() => location.reload(), 1100);
-  } catch (error) {
-    boton.disabled = false;
-    boton.textContent = "No se pudo. Reintentar";
-  }
-}
-
-async function recuperarAtrasadas(boton) {
-  boton.disabled = true;
-  boton.textContent = "Preparando…";
-  try {
-    const r = await (await fetch("/actions/backfill", { method: "POST" })).json();
-    boton.textContent = `${r.encoladas} preparadas`;
-    setTimeout(() => location.reload(), 900);
-  } catch (error) {
-    boton.disabled = false;
-    boton.textContent = "No se pudo. Reintentar";
-  }
-}
-
-async function aplicarEnGmail(boton) {
-  boton.disabled = true;
-  let hechas = 0, fallos = 0;
-
-  // Se ejecuta por tandas EN BUCLE, no de una vez. Cada acción es una llamada
-  // de red a Gmail: mandar doscientas en una sola petición la haría tardar
-  // minutos y morir por timeout. Como cada acción se guarda al terminar,
-  // trocear deja el estado consistente aunque se corte a la mitad.
-  // Espera creciente cuando Gmail pide calma. Empieza en 2 s y dobla: si el
-  // límite de ritmo sigue puesto, insistir cada segundo solo lo alarga.
-  let espera = 2000;
-
-  try {
-    while (true) {
-      const respuesta = await fetch("/actions/execute", { method: "POST" });
-
-      // 503 = el token de Gmail caducó. No es un fallo pasajero: hasta que no
-      // reautentiques desde una terminal no hay nada que hacer, así que se
-      // para y se dice qué hacer en vez de reintentar en bucle.
-      if (respuesta.status === 503) {
-        const { detail } = await respuesta.json();
-        boton.textContent = detail || "Reautentica: python scripts/test_auth.py";
-        return;
-      }
-
-      const r = await respuesta.json();
-      hechas += r.ejecutadas;
-      fallos += r.fallidas;
-      boton.textContent = `Aplicando… ${hechas}`;
-
-      if (r.frenado) {
-        boton.textContent = `${hechas} aplicadas · Gmail pide esperar…`;
-        await new Promise((listo) => setTimeout(listo, espera));
-        espera = Math.min(espera * 2, 30000);
-        continue;
-      }
-
-      espera = 2000;   // una tanda limpia reinicia la espera
-      if (r.pendientes === 0 || (r.ejecutadas === 0 && r.fallidas === 0)) break;
-    }
-    boton.textContent = `${hechas} aplicadas` + (fallos ? `, ${fallos} fallaron` : "");
-    setTimeout(() => location.reload(), 1200);
-  } catch (error) {
-    boton.disabled = false;
-    boton.textContent = `Se cortó en ${hechas}. Reintentar`;
-  }
-}
-
-async function rectificar(tarjeta, categoria) {
-  tarjeta.dataset.ocupada = "1";
-
-  try {
-    const respuesta = await fetch(`/proposals/${tarjeta.dataset.id}/rectify`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category: categoria }),
-    });
-
-    if (respuesta.ok) {
-      // La tarjeta NO se quita: aquí no estás vaciando una bandeja, estás
-      // repasando. Se actualiza en el sitio para no perder dónde ibas.
-      pintarElegida(tarjeta, await respuesta.json());
-    } else {
-      avisar(tarjeta, `No se pudo guardar (error ${respuesta.status}).`);
-    }
-  } catch (error) {
-    avisar(tarjeta, "No hay conexión con el servidor. ¿Sigue vivo uvicorn?");
-  }
-
-  delete tarjeta.dataset.ocupada;
-}
-
-function pintarElegida(tarjeta, propuesta) {
-  tarjeta.querySelectorAll(".chip").forEach((chip) => {
-    const elegido = chip.dataset.categoria === propuesta.final_category;
-    chip.classList.toggle("propuesta-actual", elegido);
-    chip.textContent = (elegido ? "✓ " : "") + chip.dataset.categoria;
-  });
-
-  const veredicto = tarjeta.querySelector(".veredicto");
-  if (veredicto) {
-    const modelo = propuesta.category, tuya = propuesta.final_category;
-    veredicto.textContent = !tuya
-      ? `Descartada. El modelo proponía ${modelo}.`
-      : modelo === tuya
-      ? `Le diste la razón: ${tuya}.`
-      : `El modelo dijo ${modelo}, tú elegiste ${tuya}.`;
-    veredicto.classList.toggle("corregida", Boolean(tuya) && modelo !== tuya);
-  }
-
-  let ok = tarjeta.querySelector(".guardado");
-  if (!ok) {
-    ok = document.createElement("p");
-    ok.className = "guardado";
-    tarjeta.append(ok);
-  }
-  ok.textContent = "Cambio guardado.";
-}
-
-async function decidir(tarjeta, accion, categoria) {
-  tarjeta.dataset.ocupada = "1";
-
-  try {
-    const respuesta = await fetch(`/proposals/${tarjeta.dataset.id}/${accion}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      // `ciego` lo pinta el servidor al renderizar, así que es el modo real
-      // en el que se está mirando esta página. Va en las DOS acciones: aprobar
-      // también es una etiqueta, y también hay que saber si estaba anclada.
-      body: JSON.stringify({
-        category: categoria ?? null,
-        decidido_a_ciegas: CIEGO,
-      }),
-    });
-
-    if (respuesta.ok) {
-      // LA TARJETA NO SE QUITA.
-      //
-      // Antes sí, y se llevaba dentro el botón de papelera: categorizar hacía
-      // imposible tirar el mismo correo, aunque la API acepte las dos cosas en
-      // cualquier orden. También dejaba sin arreglo un clic equivocado.
-      //
-      // Ahora se marca y se queda. A partir de aquí la propuesta ya está
-      // decidida, así que los siguientes clics en un chip son rectificaciones:
-      // approve y modify devolverían 409 a propósito.
-      pintarElegida(tarjeta, await respuesta.json());
-      tarjeta.classList.add("decidida");
-      tarjeta.dataset.decidida = "1";
-      tarjeta.dataset.rectificar = "1";
-      delete tarjeta.dataset.ocupada;
-      return revisarPantalla();
-    }
-
-    // 409 = alguien decidió esta misma propuesta en otra pestaña. El servidor
-    // se niega a sobrescribir en silencio, así que aquí solo hay que contarlo.
-    avisar(tarjeta, respuesta.status === 409
-      ? "Ya la habías decidido en otra pestaña. Recarga para verla actualizada."
-      : `No se pudo guardar (error ${respuesta.status}).`);
-  } catch (error) {
-    avisar(tarjeta, "No hay conexión con el servidor. ¿Sigue vivo uvicorn?");
-  }
-
-  delete tarjeta.dataset.ocupada;
-}
-
-function avisar(tarjeta, mensaje) {
-  let aviso = tarjeta.querySelector(".aviso");
-  if (!aviso) {
-    aviso = document.createElement("p");
-    aviso.className = "aviso";
-    tarjeta.append(aviso);
-  }
-  aviso.textContent = mensaje;   // textContent, no innerHTML: ver nota de arriba
-}
-</script>
+{# La cola de acciones. Es lo que separa "he decidido" de "Gmail ha
+   cambiado": mientras estén aquí, todavía no ha pasado nada en tu cuenta. #}
+{# Se ve TAMBIÉN en modo ciego: un contador de acciones no delata lo que
+   propuso el modelo, y sin él no se podía aplicar a Gmail sin salir del
+   modo ciego, que es justo lo que hacía inservible medir mientras trabajas. #}
+<footer class="barra-gmail">
+  <div class="ancho">
+    <span id="espera">
+      {%- if acciones.pendientes %}Tienes acciones esperando: <b>{{ acciones.pendientes }}</b>.
+      Todavía <b>no</b> ha cambiado nada en Gmail.
+      {%- else %}No hay nada que aplicar en Gmail.
+      {%- endif -%}
+    </span>
+    <button class="ejecutar" id="ejecutar" {% if not acciones.pendientes %}disabled{% endif %}>Aplicar en Gmail</button>
+  </div>
+</footer>
 </body>
 </html>

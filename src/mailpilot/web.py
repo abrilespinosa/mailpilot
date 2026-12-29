@@ -9,7 +9,7 @@ El dashboard es un cliente más de la API, no un camino privilegiado.
 
 El motivo es que las reglas del proyecto -- una decisión por propuesta, nunca
 sobrescribir lo que dijo el modelo, dejar registro de auditoría -- viven en un
-único sitio, `repository.decidir_propuesta`. Si el dashboard escribiera por su
+único sitio, `propuestas.decidir_propuesta`. Si el dashboard escribiera por su
 cuenta, habría dos caminos que mantener sincronizados y uno de ellos acabaría
 olvidándose de una regla.
 
@@ -22,15 +22,15 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from mailpilot.gmail_queue import contar_acciones
+from mailpilot.emails import contar_en_papelera, emails_en_papelera
 from mailpilot.db import get_session
-from mailpilot.models import ActionProposal, Category, Email, ProposalStatus
-from mailpilot.repository import (
-    contar_acciones,
-    decisiones_sin_aplicar,
-    emails_en_papelera,
+from mailpilot.gmail_actions import nombre_de_etiqueta
+from mailpilot.models import Category
+from mailpilot.proposals import (
+    contar_clasificadas,
     estadisticas,
     propuestas_clasificadas,
     propuestas_pendientes,
@@ -38,34 +38,35 @@ from mailpilot.repository import (
 
 router = APIRouter(tags=["dashboard"])
 
+STATIC_DIR = Path(__file__).parent / "static"
+
 # Jinja2Templates activa el autoescapado para .html. Es la razón por la que el
 # asunto de un correo que contenga <script> se pinta como texto y no se
 # ejecuta. Ver la nota larga en templates/dashboard.html.
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-STATIC_DIR = Path(__file__).parent / "static"
+# `{{ categoria|nombre }}` en la plantilla: "tramites" se enseña "Trámites". Es
+# el mismo nombre que lleva la etiqueta en Gmail, así que sale del mismo sitio.
+templates.env.filters["nombre"] = nombre_de_etiqueta
 
-# Por orden de preferencia: un SVG se ve nítido en cualquier pantalla.
-EXTENSIONES = ("svg", "png", "webp", "jpg", "jpeg", "gif")
 
-
-def buscar_asset(nombre: str) -> str | None:
+def _pintar(request: Request, session: Session, vista: str, **propio):
     """
-    Devuelve la URL de `static/<nombre>.<ext>` si existe, o None.
+    Pinta dashboard.html, la misma plantilla para las tres pestañas.
 
-    Se consulta en cada petición, no una vez al arrancar. Cuesta un `stat` por
-    imagen (nada) y a cambio basta con recargar la página tras añadir un
-    archivo: `uvicorn --reload` solo vigila los `.py`, así que si esto se
-    calculara al importar el módulo habría que reiniciar el servidor para ver
-    un logo nuevo.
-
-    Devolver None en vez de una ruta fija evita el icono de imagen rota: la
-    plantilla simplemente no pinta la etiqueta.
+    Aquí va lo que comparten; `propio` es lo que cambia en cada una: qué lista
+    enseña, cuántas hay y por cuál empieza.
     """
-    for extension in EXTENSIONES:
-        if (STATIC_DIR / f"{nombre}.{extension}").is_file():
-            return f"/static/{nombre}.{extension}"
-    return None
+    contexto = {
+        "vista": vista,
+        "ciego": False,
+        "categorias": list(Category),
+        "stats": estadisticas(session),
+        "acciones": contar_acciones(session),
+    }
+    return templates.TemplateResponse(
+        request=request, name="dashboard.html", context=contexto | propio
+    )
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -88,7 +89,7 @@ def dashboard(
     dejarían de funcionar los botones).
 
     MODO CIEGO, Y ES EL COMPORTAMIENTO POR DEFECTO: oculta la categoría
-    propuesta y la explicación del modelo, dejando solo el correo y los siete
+    propuesta y la explicación del modelo, dejando solo el correo y los diez
     botones. Para ver lo que opinó el modelo hay que pedirlo: `?ciego=0`.
 
     El defecto estaba al revés y se demostró que no funciona. Con `?ciego=1`
@@ -104,53 +105,35 @@ def dashboard(
 
     El segundo no avisa. Por eso el defecto es este.
 
-    No es una florituras de interfaz, es un instrumento de medida. Ver "el
+    No es una floritura de interfaz, es un instrumento de medida. Ver "el
     modelo dice: promociones" ANTES de pensar la respuesta sesga hacia darle la
     razón: aprobar es un clic y llevarle la contraria cuesta. Etiquetas así
     sacadas inflan el acierto medido, que es exactamente el error que costó 18,7
     puntos en la Fase 6.
 
-    En modo ciego cada clic es una etiqueta sin anclar, comparable con las que
-    salieron de `build_labels.py`. La decisión se guarda igual (`category`
+    En modo ciego cada clic es una etiqueta sin anclar. La decisión se guarda igual (`category`
     conserva lo que dijo el modelo, `final_category` lo que elegiste), así que
     la comparación se puede hacer después sin haberla visto antes.
     """
     # `offset` hace falta porque la cola no se revisa siempre por el principio:
     # un lote recién clasificado de correos antiguos cae al final, y sin esto no
     # había forma de llegar hasta él desde la pantalla.
-    pendientes = propuestas_pendientes(session, limit=limit, offset=offset)
-    total = session.execute(
-        select(func.count())
-        .select_from(ActionProposal)
-        .join(Email)
-        .where(
-            ActionProposal.status == ProposalStatus.PENDING,
-            Email.en_papelera.is_(False),
-        )
-    ).scalar_one()
+    #
+    # Se piden todas y se corta aquí la página, para que "Quedan N correos"
+    # salga de la MISMA consulta que la lista. Contarlas aparte daba otro
+    # número: incluía los correos que ya habías pedido tirar.
+    # ponytail: carga todas las filas; con decenas de miles, un COUNT propio.
+    todas = propuestas_pendientes(session, limit=None)
 
-    return templates.TemplateResponse(
-        request=request,
-        name="dashboard.html",
-        context={
-            "propuestas": pendientes,
-            "total": total,
-            "mostrando": len(pendientes),
-            "offset": offset,
-            "limit": limit,
-            "categorias": list(Category),
-            "stats": estadisticas(session),
-            "acciones": contar_acciones(session),
-            "sin_aplicar": decisiones_sin_aplicar(session),
-            "ciego": ciego,
-            "vista": "pendientes",
-            "logo": buscar_asset("logo"),
-            # El logo horizontal lleva "MailPilot" en marino sobre fondo
-            # transparente: sobre el fondo oscuro sería invisible. Por eso hay
-            # una variante y la plantilla las cambia con <picture>.
-            "logo_oscuro": buscar_asset("logo-oscuro"),
-            "favicon": buscar_asset("favicon"),
-        },
+    return _pintar(
+        request,
+        session,
+        "pendientes",
+        propuestas=todas[offset : offset + limit],
+        total=len(todas),
+        offset=offset,
+        limit=limit,
+        ciego=ciego,
     )
 
 
@@ -176,34 +159,14 @@ def clasificados(
     Tiene paginación de verdad, a diferencia de la lista de pendientes: estas
     no desaparecen al tocarlas, así que la lista solo crece.
     """
-    total = session.execute(
-        select(func.count())
-        .select_from(ActionProposal)
-        .join(Email)
-        .where(
-            ActionProposal.status != ProposalStatus.PENDING,
-            Email.en_papelera.is_(False),
-        )
-    ).scalar_one()
-
-    return templates.TemplateResponse(
-        request=request,
-        name="dashboard.html",
-        context={
-            "propuestas": propuestas_clasificadas(session, limit=limit, offset=offset),
-            "total": total,
-            "offset": offset,
-            "limit": limit,
-            "categorias": list(Category),
-            "stats": estadisticas(session),
-            "acciones": contar_acciones(session),
-            "sin_aplicar": decisiones_sin_aplicar(session),
-            "ciego": False,
-            "vista": "clasificados",
-            "logo": buscar_asset("logo"),
-            "logo_oscuro": buscar_asset("logo-oscuro"),
-            "favicon": buscar_asset("favicon"),
-        },
+    return _pintar(
+        request,
+        session,
+        "clasificados",
+        propuestas=propuestas_clasificadas(session, limit, offset),
+        total=contar_clasificadas(session),
+        offset=offset,
+        limit=limit,
     )
 
 
@@ -226,28 +189,12 @@ def papelera(
     la papelera por defecto—, así que su fila se queda con datos viejos y solo
     la sincronización se entera. De ahí el botón.
     """
-    total = session.execute(
-        select(func.count()).select_from(Email).where(Email.en_papelera.is_(True))
-    ).scalar_one()
-
-    return templates.TemplateResponse(
-        request=request,
-        name="dashboard.html",
-        context={
-            "propuestas": [],
-            "papelera": emails_en_papelera(session, limit=limit, offset=offset),
-            "total": total,
-            "mostrando": limit,
-            "offset": offset,
-            "limit": limit,
-            "categorias": list(Category),
-            "stats": estadisticas(session),
-            "acciones": contar_acciones(session),
-            "sin_aplicar": 0,
-            "ciego": False,
-            "vista": "papelera",
-            "logo": buscar_asset("logo"),
-            "logo_oscuro": buscar_asset("logo-oscuro"),
-            "favicon": buscar_asset("favicon"),
-        },
+    return _pintar(
+        request,
+        session,
+        "papelera",
+        papelera=emails_en_papelera(session, limit, offset),
+        total=contar_en_papelera(session),
+        offset=offset,
+        limit=limit,
     )

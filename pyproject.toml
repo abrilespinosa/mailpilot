@@ -40,8 +40,9 @@ dev = ["pytest==9.1.1"]
 # Solo para el experimento del clasificador propio (ADR 007). Grupo aparte
 # porque arrastra numpy y scipy, y no hace falta ni para usar MailPilot ni
 # para pasar los tests.
-#   pip install -e ".[entrenamiento]"
-entrenamiento = ["scikit-learn==1.7.2"]
+#   pip install -e ".[experiment]"
+# pandas pone los datos en tablas; ipykernel ejecuta el notebook en VS Code.
+experiment = ["scikit-learn==1.7.2", "pandas==3.0.5", "ipykernel==7.4.0"]
 
 [project.urls]
 Repository = "https://github.com/abrilespinosa/mailpilot"
@@ -55,4 +56,4 @@ where = ["src"]
 # Las plantillas Jinja2 y los logos no son .py, así que hay que decir que
 # también son parte del paquete o una instalación limpia se queda sin dashboard.
 [tool.setuptools.package-data]
-mailpilot = ["templates/*.html", "static/*", "static/marca/*"]
+mailpilot = ["templates/*.html", "static/*"]

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="92 33 1016 769" fill="#5DB1EE">
+  <!-- El sobre de siempre, redibujado: la silueta hace de M y los pliegues
+       son huecos (mascara), asi que se ven del color del fondo. -->
+  <mask id="pliegues" maskUnits="userSpaceOnUse" x="0" y="0" width="1200" height="840">
+    <rect width="1200" height="840" fill="#fff"/>
+    <g fill="none" stroke="#000">
+      <path d="M226 348L600 638L974 348" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M490 548L68 875M710 548L1132 875" stroke-width="46"/>
+    </g>
+  </mask>
+  <path mask="url(#pliegues)" d="M92 121A88 88 0 0 1 180 33H200Q230 33 255 50L574 271Q600 289 626 271L945 50Q970 33 1000 33H1020A88 88 0 0 1 1108 121V714A88 88 0 0 1 1020 802H180A88 88 0 0 1 92 714Z"/>
+</svg>

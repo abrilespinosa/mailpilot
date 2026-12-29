@@ -9,8 +9,8 @@ Después de ejecutarlo, etiquetar en:
     http://localhost:8000/          (modo ciego, que aquí es lo único que hay)
 
 Uso:
-    python scripts/etiquetar.py             # prepara 50
-    python scripts/etiquetar.py --limit 400 # prepara 400
+    python experiment/label.py             # prepara 50
+    python experiment/label.py --limit 400 # prepara 400
 """
 
 import argparse
@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 
 from mailpilot.db import SessionLocal
 from mailpilot.models import ActionProposal, Email, ProposalStatus
-from mailpilot.repository import crear_propuestas_en_blanco
+from mailpilot.proposals import crear_propuestas_en_blanco
 
 
 def main() -> None:

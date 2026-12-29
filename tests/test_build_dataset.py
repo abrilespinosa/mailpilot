@@ -25,7 +25,7 @@ import json
 
 import pytest
 
-import scripts.construir_dataset as cd
+import experiment.build_dataset as cd
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ def conjunto(tmp_path, monkeypatch):
     """
     Redirige el script a un dataset.json de usar y tirar.
 
-    Sin esto los tests escribirían sobre `entrenamiento/dataset.json`, que es
+    Sin esto los tests escribirían sobre `experiment/data/dataset.json`, que es
     justo el archivo cuya integridad se está probando.
     """
     destino = tmp_path / "dataset.json"
@@ -282,7 +282,7 @@ def test_ampliar_y_nuevo_test_se_rechazan_juntos(conjunto, monkeypatch):
     sustituto, y no hay forma de deshacerlo.
     """
     monkeypatch.setattr(
-        "sys.argv", ["construir_dataset.py", "--ampliar", "--nuevo-test"]
+        "sys.argv", ["experiment/build_dataset.py", "--ampliar", "--nuevo-test"]
     )
 
     with pytest.raises(SystemExit, match="Elige"):

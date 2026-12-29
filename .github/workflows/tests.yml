@@ -1,4 +1,4 @@
-# Los 204 tests, en cada push a main y en cada Pull Request.
+# Los tests, en cada push a main y en cada Pull Request.
 #
 # POR QUÉ IMPORTA MÁS DE LO NORMAL EN ESTE PROYECTO
 # -------------------------------------------------
@@ -59,7 +59,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      # Instalación de verdad, no un apaño de sys.path (ADR 005). Si esto
+      # Instalación de verdad, no un apaño de sys.path. Si esto
       # funciona, el paquete está bien empaquetado; si no, es que el
       # pyproject.toml está mal y hay que enterarse aquí.
       - name: Instalar el paquete
@@ -74,7 +74,7 @@ jobs:
       # migraciones, porque es más rápido. El precio está escrito allí: los
       # tests NO comprueban que las migraciones estén al día respecto a
       # models.py. Se puede añadir una columna, olvidar la migración, y tener
-      # los 204 tests en verde con la base de datos real rota.
+      # todos los tests en verde con la base de datos real rota.
       #
       # `alembic check` compara los modelos contra la base ya migrada y falla
       # si sobra algo. Es exactamente el hueco que dejaba conftest.

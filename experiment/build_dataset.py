@@ -41,10 +41,10 @@ de categorías. Comparar los dos es justo el error que costó 18,7 puntos
 imaginarios en la Fase 6.
 
 Uso:
-    python scripts/construir_dataset.py               # crea el conjunto
-    python scripts/construir_dataset.py --ampliar     # etiquetas nuevas -> train
-    python scripts/construir_dataset.py --nuevo-test  # jubila el test, pone uno nuevo
-    python scripts/construir_dataset.py --force       # lo regenera desde cero
+    python experiment/build_dataset.py               # crea el conjunto
+    python experiment/build_dataset.py --ampliar     # etiquetas nuevas -> train
+    python experiment/build_dataset.py --nuevo-test  # jubila el test, pone uno nuevo
+    python experiment/build_dataset.py --force       # lo regenera desde cero
 """
 
 import argparse
@@ -59,7 +59,7 @@ from sqlalchemy import select
 from mailpilot.db import SessionLocal
 from mailpilot.models import ActionProposal, Email
 
-DESTINO = Path(__file__).resolve().parents[1] / "entrenamiento" / "dataset.json"
+DESTINO = Path(__file__).resolve().parents[1] / "experiment" / "data" / "dataset.json"
 
 # Proporción que se aparta para medir. 20 % de 450 son 90 correos: pocos, pero
 # la alternativa es apartar más y quedarse sin con qué entrenar.
@@ -159,6 +159,34 @@ def resumen(nombre: str, filas: list[dict]) -> None:
         print(f"    {categoria:14} {n:3}")
 
 
+def leer_dataset() -> dict:
+    if not DESTINO.exists():
+        raise SystemExit("No hay conjunto todavía. Ejecuta el script sin argumentos.")
+    return json.loads(DESTINO.read_text(encoding="utf-8"))
+
+
+def guardar_dataset(datos: dict) -> None:
+    DESTINO.parent.mkdir(exist_ok=True)
+    DESTINO.write_text(
+        json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def etiquetas_nuevas(datos: dict) -> list[dict]:
+    """
+    Las etiquetas de la base que aún no están ni en `train` ni en `test`.
+
+    Que se descarten también las de `test` es lo que impide que el modelo
+    entrene con las respuestas del examen.
+    """
+    ya_estan = {f["email_id"] for f in datos["train"] + datos["test"]}
+    with SessionLocal() as session:
+        nuevas = [f for f in extraer(session) if f["email_id"] not in ya_estan]
+
+    assert all(f["a_ciegas"] for f in nuevas), "se coló una etiqueta anclada"
+    return nuevas
+
+
 def ampliar_solo_train() -> None:
     """
     Mete las etiquetas nuevas en `train` y NO TOCA `test`.
@@ -176,23 +204,8 @@ def ampliar_solo_train() -> None:
     Un correo que ya esté en `test` NUNCA pasa a `train`, aunque se hubiera
     reetiquetado. Eso sería enseñarle al modelo las respuestas del examen.
     """
-    if not DESTINO.exists():
-        raise SystemExit("No hay conjunto que ampliar. Ejecuta el script sin --ampliar.")
-
-    datos = json.loads(DESTINO.read_text(encoding="utf-8"))
-    en_test = {f["email_id"] for f in datos["test"]}
-    en_train = {f["email_id"] for f in datos["train"]}
-    ya_estan = en_test | en_train
-
-    with SessionLocal() as session:
-        todas = extraer(session)
-
-    nuevas = [f for f in todas if f["email_id"] not in ya_estan]
-
-    # La red de seguridad: si por lo que sea una fila de test se colara como
-    # "nueva", el modelo entrenaría con las respuestas del examen.
-    coladas = [f for f in nuevas if f["email_id"] in en_test]
-    assert not coladas, f"{len(coladas)} correos de test intentaron entrar en train"
+    datos = leer_dataset()
+    nuevas = etiquetas_nuevas(datos)
 
     if not nuevas:
         print("No hay etiquetas nuevas desde la última vez.")
@@ -204,10 +217,7 @@ def ampliar_solo_train() -> None:
     datos["ampliaciones"] = datos.get("ampliaciones", []) + [
         {"añadidas": len(nuevas), "train_resultante": len(datos["train"])}
     ]
-
-    DESTINO.write_text(
-        json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    guardar_dataset(datos)
 
     print(f"train: {antes} -> {len(datos['train'])}  (+{len(nuevas)})")
     print(f"test:  {len(datos['test'])}  SIN TOCAR")
@@ -252,25 +262,13 @@ def nuevo_test(forzar: bool = False) -> None:
     Si ya pasaste `--ampliar`, esas etiquetas están en `train` y no volverán:
     para reservarlas hay que llamar a esto ANTES de ampliar.
     """
-    if not DESTINO.exists():
-        raise SystemExit("No hay conjunto. Ejecuta el script sin argumentos.")
-
-    datos = json.loads(DESTINO.read_text(encoding="utf-8"))
-    ya_estan = {f["email_id"] for f in datos["train"]} | {
-        f["email_id"] for f in datos["test"]
-    }
-
-    with SessionLocal() as session:
-        todas = extraer(session)
-
-    nuevas = [f for f in todas if f["email_id"] not in ya_estan]
+    datos = leer_dataset()
+    nuevas = etiquetas_nuevas(datos)
 
     if not nuevas:
         print("No hay etiquetas nuevas. Etiqueta más antes de jubilar el test:")
-        print("    python scripts/etiquetar.py --limit 100")
+        print("    python experiment/label.py --limit 100")
         return
-
-    assert all(f["a_ciegas"] for f in nuevas), "se coló una etiqueta anclada"
 
     if len(nuevas) < TEST_MINIMO and not forzar:
         print(f"Solo hay {len(nuevas)} etiquetas nuevas, y el mínimo son {TEST_MINIMO}.")
@@ -281,10 +279,8 @@ def nuevo_test(forzar: bool = False) -> None:
 
     generacion = datos.get("generacion_test", 1) + 1
     test_viejo = datos["test"]
-
-    azar = random.Random(SEMILLA + generacion)
     train = datos["train"] + test_viejo
-    azar.shuffle(train)
+    random.Random(SEMILLA + generacion).shuffle(train)
 
     datos["train"] = train
     datos["test"] = nuevas
@@ -293,29 +289,59 @@ def nuevo_test(forzar: bool = False) -> None:
     datos["tests_retirados"] = datos.get("tests_retirados", []) + [
         {"generacion": generacion - 1, "n": len(test_viejo), "destino": "train"}
     ]
-
-    DESTINO.write_text(
-        json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    guardar_dataset(datos)
 
     print(f"Test generación {generacion - 1} JUBILADO ({len(test_viejo)} correos) -> train")
     print(f"Test generación {generacion} EN PIE  ({len(nuevas)} correos, nunca vistos)")
     print(f"train: {len(train)}")
-    print(f"\n  Margen de error del test nuevo: +-{margen_de_error(len(nuevas)):.1f} puntos.")
+    avisar_limites_del_test(train, nuevas)
+
+
+def avisar_limites_del_test(train: list[dict], test: list[dict]) -> None:
+    """Dice qué NO se podrá afirmar con este test, antes de que nadie lo mida."""
+    print(f"\n  Margen de error del test nuevo: +-{margen_de_error(len(test)):.1f} puntos.")
     print("  Dos resultados que disten menos que eso son el mismo resultado.")
+    resumen("test nuevo", test)
 
-    resumen("test nuevo", nuevas)
-
-    flojas = [c for c, n in Counter(f["categoria"] for f in nuevas).items() if n < 5]
-    faltan = {f["categoria"] for f in train} - {f["categoria"] for f in nuevas}
+    por_categoria = Counter(f["categoria"] for f in test)
+    flojas = sorted(c for c, n in por_categoria.items() if n < 5)
+    faltan = sorted({f["categoria"] for f in train} - set(por_categoria))
     if flojas:
-        print(f"\n  AVISO: con menos de 5 ejemplos no se puede afirmar nada de: "
-              f"{', '.join(sorted(flojas))}")
+        print("\n  AVISO: con menos de 5 ejemplos no se puede afirmar nada de: "
+              f"{', '.join(flojas)}")
     if faltan:
-        print(f"  AVISO: sin NINGÚN ejemplo en el test: {', '.join(sorted(faltan))}")
+        print(f"  AVISO: sin NINGÚN ejemplo en el test: {', '.join(faltan)}")
 
     print("\n  El número que salga NO es comparable con el del test anterior.")
     print("  Otro examen. Solo sirve para comparar modelos ENTRE SÍ, hoy.")
+
+
+def crear_desde_cero() -> None:
+    """Parte en train y test todas las etiquetas a ciegas que haya."""
+    with SessionLocal() as session:
+        conjunto = extraer(session)
+
+    if not conjunto:
+        print("No hay ninguna etiqueta decidida a ciegas. Nada que hacer.")
+        return
+
+    train, test = partir(conjunto)
+    guardar_dataset(
+        {
+            "semilla": SEMILLA,
+            "proporcion_test": PROPORCION_TEST,
+            "solo_a_ciegas": True,
+            "total": len(conjunto),
+            "train": train,
+            "test": test,
+        }
+    )
+
+    print(f"Conjunto guardado en {DESTINO}")
+    print(f"Total: {len(conjunto)} etiquetas, todas decididas a ciegas.")
+    resumen("train", train)
+    resumen("test", test)
+    print("\n  A partir de aquí, el `test` NO se mira hasta el final.")
 
 
 def main() -> None:
@@ -345,53 +371,15 @@ def main() -> None:
 
     if args.nuevo_test:
         nuevo_test(forzar=args.force)
-        return
-
-    if args.ampliar:
+    elif args.ampliar:
         ampliar_solo_train()
-        return
-
-    if DESTINO.exists() and not args.force:
-        print(f"Ya existe {DESTINO.relative_to(DESTINO.parents[1])}.")
+    elif DESTINO.exists() and not args.force:
+        print(f"Ya existe {DESTINO.relative_to(DESTINO.parents[2])}.")
         print("La partición está congelada a propósito: rehacerla movería correos")
         print("de `train` a `test` y las medidas anteriores dejarían de valer.")
         print("Si de verdad quieres rehacerla: --force")
-        return
-
-    with SessionLocal() as session:
-        conjunto = extraer(session)
-
-    if not conjunto:
-        print("No hay ninguna etiqueta decidida a ciegas. Nada que hacer.")
-        return
-
-    assert all(f["a_ciegas"] for f in conjunto), "se coló una etiqueta anclada"
-
-    train, test = partir(conjunto)
-
-    DESTINO.parent.mkdir(exist_ok=True)
-    DESTINO.write_text(
-        json.dumps(
-            {
-                "semilla": SEMILLA,
-                "proporcion_test": PROPORCION_TEST,
-                "solo_a_ciegas": True,
-                "total": len(conjunto),
-                "train": train,
-                "test": test,
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-
-    print(f"Conjunto guardado en {DESTINO}")
-    print(f"Total: {len(conjunto)} etiquetas, todas decididas a ciegas.")
-    resumen("train", train)
-    resumen("test", test)
-
-    print("\n  A partir de aquí, el `test` NO se mira hasta el paso 6.")
+    else:
+        crear_desde_cero()
 
 
 if __name__ == "__main__":

@@ -21,18 +21,15 @@ venv/
 # personales y no forma parte de la documentación del proyecto.
 # La documentación pública vive en README.md y docs/decisions/.
 CLAUDE.md
+docs/roadmap.md
 
-# Datos de evaluación: contienen remitentes y asuntos REALES de la bandeja.
-# El repo será público algún día; esto no debe salir de la máquina.
-# Se regeneran con: python scripts/build_labels.py
-evaluation/labels.json
-evaluation/runs/
-
-# Volcados de la base de datos: contienen correos reales
+# Volcados de la base de datos y datos de experimentos cerrados: correos reales
 backups/
 
-# Entrenamiento: TODO lo de esa carpeta contiene correos reales, menos el README.
-# Lista negra con excepción en vez de enumerar archivos: así un archivo nuevo
-# queda ignorado por defecto y no se sube por olvidar añadirlo aquí.
-entrenamiento/*
-!entrenamiento/README.md
+# Los datos del experimento contienen correos REALES: remitentes, asuntos y texto.
+experiment/data/
+
+# Un notebook guarda dentro lo que enseña en pantalla, así que puede llevar
+# correos reales. Para subir uno: limpiar las salidas y `git add -f`.
+*.ipynb
+.ipynb_checkpoints/

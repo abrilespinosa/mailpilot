@@ -1,0 +1,210 @@
+/* Cómo se ve el dashboard. Qué hay en la página: templates/dashboard.html.
+   Qué pasa al pulsar: dashboard.js. */
+
+/* Los colores de la marca. Todo lo demás usa estas variables, así que cambiar
+   un color aquí lo cambia en toda la página. */
+:root {
+  --azul:  #0067B8;
+  --tinta: #06263F;
+
+  --fondo: #EEF6FC;
+  --tarjeta: #ffffff;
+  --borde: #DCE8F1;
+  --borde-boton: #B4CADB;
+  --texto: var(--tinta);
+  --suave: #456075;
+  --acento: var(--azul);
+  --sobre-acento: #ffffff;
+  --chip: #E3F0FA;
+  --chip-encima: #CBE3F5;
+  --barra: var(--tinta);
+  --ok: #15703A;
+  --no: #A3340A;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* En oscuro la tinta pasa de ser el texto a ser el fondo entero. El
+       acento se aclara, porque dos azules oscuros juntos no se leerían, y el
+       texto que va encima del acento pasa a ser oscuro. */
+    --fondo: var(--tinta);
+    --tarjeta: #0B3352;
+    --borde: #1B4868;
+    --borde-boton: #3A6A8D;
+    --texto: #EAF4FC;
+    --suave: #A9C4D9;
+    --acento: #5DB1EE;
+    --sobre-acento: #06263F;
+    --chip: #134566;
+    --chip-encima: #1C587F;
+    --barra: #031827;
+    --ok: #6FDB9A;
+    --no: #FFA07D;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+/* La página ocupa al menos la pantalla entera, para que la barra de «Aplicar
+   en Gmail» quede abajo aunque haya pocos correos. */
+body {
+  margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+  background: var(--fondo); color: var(--texto); color-scheme: light dark;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+.ancho { width: 100%; max-width: 960px; margin: 0 auto; padding-inline: 1.5rem; }
+main { flex: 1; padding-block: 2rem; }
+a { color: var(--acento); }
+:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+
+/* Botones */
+button { font: inherit; color: inherit; cursor: pointer; }
+.boton {
+  min-height: 44px; padding: 0 .9rem; border-radius: 8px; font-weight: 500;
+  border: 1px solid var(--borde-boton); background: var(--tarjeta); color: var(--texto);
+}
+.boton:hover { border-color: var(--acento); }
+button:disabled { opacity: .55; cursor: default; }
+
+/* Cabecera */
+.cabecera { background: var(--tarjeta); }
+.cabecera .ancho {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 2.25rem;
+  padding-block: .85rem;
+}
+/* Alto fijo y ancho automático: una imagen apaisada o cuadrada encajan igual
+   sin deformarse. max-width evita que un logo muy ancho desborde en el móvil. */
+.cabecera img { height: 30px; width: auto; max-width: 100%; display: block; }
+.marca {
+  display: flex; align-items: center; gap: .6rem; margin: 0;
+  font-size: 1.6rem; font-weight: 700; letter-spacing: -.03em; line-height: 1;
+}
+.pestanas { display: flex; gap: 1.5rem; }
+.pestanas a {
+  color: var(--suave); text-decoration: none; padding: .6rem 0;
+  border-bottom: 2px solid transparent;
+}
+.pestanas a:hover { color: var(--texto); }
+.pestanas a.activa { color: var(--texto); font-weight: 600; border-bottom-color: var(--acento); }
+#cargar, #ver-nuevos { margin-left: auto; }
+
+/* Título de la lista */
+.titular {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: .25rem 1rem; margin-bottom: 1rem;
+}
+h2 { margin: 0; font-size: 1.8rem; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }
+.modo-ciego { margin: 0; color: var(--suave); }
+
+/* Avisos sueltos encima de la lista */
+.nota {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .6rem 1rem; margin: 0 0 1rem; padding: .8rem 1.1rem;
+  background: var(--tarjeta); border-radius: 10px;
+}
+.nota.fallo { color: var(--no); }
+.stats { margin: 0 0 1rem; color: var(--suave); }
+.stats b { color: var(--texto); }
+
+/* La lista: una sola superficie, con un correo por fila */
+.lista { background: var(--tarjeta); border-radius: 14px; overflow: hidden; }
+.propuesta {
+  position: relative; border-bottom: 1px solid var(--borde);
+  /* Al saltar al siguiente correo, que no quede tapado por la barra de abajo. */
+  scroll-margin-block: 1rem 6rem;
+}
+.propuesta:first-child { border-radius: 14px 14px 0 0; }
+.propuesta:last-child { border-bottom: 0; border-radius: 0 0 14px 14px; }
+.propuesta:only-child { border-radius: 14px; }
+/* El correo abierto se marca con un borde por dentro: por fuera lo cortaría
+   el redondeo de la lista. */
+.propuesta:has(details[open]) { box-shadow: inset 0 0 0 2px var(--acento); }
+
+/* La fila. A la derecha se deja hueco para «Tirar», que no va dentro del
+   <summary>: un botón dentro de otro control confunde a los lectores de
+   pantalla. */
+summary {
+  display: flex; align-items: center; gap: 1rem; min-height: 68px;
+  padding: .65rem 8.5rem .65rem 1.75rem; cursor: pointer; list-style: none;
+}
+summary::-webkit-details-marker { display: none; }
+summary:focus-visible { outline-offset: -4px; }
+summary:hover .asunto { color: var(--acento); }
+.quien { flex: 1; min-width: 0; }
+.asunto { display: block; font-size: 1.05rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.remitente { display: block; font-size: .92rem; color: var(--suave); overflow-wrap: anywhere; }
+details[open] summary { padding-top: 1.4rem; align-items: flex-start; }
+details[open] .asunto { font-size: 1.55rem; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
+details[open] .remitente { margin-top: .3rem; }
+
+.estado { flex: none; text-align: right; font-size: .92rem; color: var(--suave); }
+.etiqueta.puesta { font-size: 1rem; font-weight: 600; color: var(--acento); }
+.marca-tirada { display: none; color: var(--no); font-weight: 600; }
+.tirada .marca-tirada { display: block; }
+
+/* LA PAPELERA VA APARTE DE LAS CATEGORÍAS: son dos preguntas distintas (ADR
+   002) y la interfaz tiene que decirlo sin que nadie lo explique. Está en la
+   fila, siempre en el mismo sitio, con el correo abierto o plegado. */
+.papelera-fila { position: absolute; top: 12px; right: 1.1rem; }
+.papelera { min-width: 6.2rem; }
+.papelera:hover, .papelera.pedida { border-color: var(--no); color: var(--no); }
+
+/* El correo desplegado */
+.cuerpo-tarjeta { padding: 0 1.75rem 1.75rem; }
+.extracto { margin: 0 0 1.1rem; max-width: 68ch; font-size: 1.1rem; overflow-wrap: anywhere; }
+/* El cuerpo puede ser larguísimo: se le pone techo y scroll propio en vez de
+   dejar que estire la tarjeta y empuje las categorías fuera de la pantalla. */
+.cuerpo {
+  max-height: 22rem; overflow-y: auto; margin: 0 0 1.1rem; padding: .9rem 1rem;
+  background: var(--fondo); border-radius: 8px;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit;
+}
+/* Lo que dijo el modelo */
+.razon, .veredicto { margin: 0 0 1.1rem; max-width: 68ch; color: var(--suave); overflow-wrap: anywhere; }
+.razon b, .veredicto b { color: var(--texto); font-weight: 600; }
+.veredicto.corregida b:last-child { color: var(--acento); }
+
+/* Categorías: siempre en el mismo orden y en el mismo sitio, para acabar
+   pulsándolas sin buscarlas. */
+.acciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .5rem; }
+.chip {
+  min-height: 48px; padding: 0 .9rem; border: 0; border-radius: 8px;
+  background: var(--chip); color: var(--texto); font-weight: 600; text-align: left;
+}
+.chip:hover { background: var(--chip-encima); }
+.chip.propuesta-actual { background: var(--acento); color: var(--sobre-acento); }
+.chip.propuesta-actual::before { content: "✓ "; }
+.propuesta[data-ocupada] .chip, .propuesta[data-ocupada] .descartar { pointer-events: none; opacity: .5; }
+.otras { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
+
+.aviso, .guardado { margin: .9rem 0 0; }
+.aviso { color: var(--no); }
+.guardado { color: var(--ok); }
+
+.paginacion { display: flex; gap: 1.25rem; align-items: center; justify-content: center;
+              color: var(--suave); margin: 1.5rem 0 0; }
+.vacio { text-align: center; color: var(--suave); padding: 3rem 1rem; }
+
+/* La barra de abajo: lo que separa "he decidido" de "Gmail ha cambiado".
+   Se queda pegada al borde para tenerla siempre a la vista. */
+.barra-gmail { position: sticky; bottom: 0; background: var(--barra); color: #fff; }
+.barra-gmail .ancho {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem 1rem; padding-block: .8rem;
+}
+.ejecutar {
+  min-height: 46px; padding: 0 1.25rem; border: 0; border-radius: 8px;
+  background: #fff; color: #06263F; font-weight: 600;
+}
+
+/* Con sitio de sobra, las diez categorías en dos filas de cinco. */
+@media (min-width: 900px) { .acciones { grid-template-columns: repeat(5, 1fr); } }
+
+@media (max-width: 560px) {
+  .ancho { padding-inline: 1rem; }
+  summary { padding-left: 1rem; flex-wrap: wrap; gap: .2rem .8rem; }
+  .quien { flex-basis: 100%; }
+  .estado { text-align: left; }
+  .cuerpo-tarjeta { padding-inline: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -1,5 +1,8 @@
 """
-Clasificación de correos con un LLM local (Ollama).
+qwen3: el rival del experimento. Clasifica correos con un LLM local (Ollama).
+
+La web no lo usa. Aquí sirve para que mi modelo tenga contra quién medirse:
+los dos clasifican los mismos correos y se mira quién acierta más.
 
 El contenido de los correos NUNCA sale de esta máquina: Ollama corre en local
 y no se llama a ningún proveedor externo.
@@ -25,7 +28,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from mailpilot.gmail import EmailData
-from mailpilot.models import Category
+from mailpilot.models import Category, Email
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11435")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b")
@@ -52,7 +55,7 @@ class ClassificationResult(BaseModel):
 # comparar mediciones: sin esto, un número suelto no dice contra qué se midió.
 PROMPT_VERSION = "v8"
 
-# Las definiciones salen del ADR 001 y, desde el v8, del ADR 006. Si cambian
+# Las definiciones son las de `Category` en models.py (ADR 006). Si cambian
 # allí, hay que cambiarlas aquí: son la especificación que lee el modelo.
 #
 # v8, LA TAXONOMÍA CAMBIA (ADR 006). Siete categorías pasan a diez, y cada una
@@ -89,11 +92,11 @@ PROMPT_VERSION = "v8"
 #   'compras' pasa a exigir que la compra la hiciera ELLA.
 #
 # v6, tras medir test3 a ciegas (82,1%) y revisar 158 correos reales:
-# - "personal" era la peor categoría (3/7) y NO era culpa del modelo. El
-#   ADR definía personal por el REMITENTE ("una persona real escribiéndote")
+# - "personal" era la peor categoría (3/7) y NO era culpa del modelo. La
+#   especificación definía personal por el REMITENTE ("una persona real escribiéndote")
 #   y la usuaria etiqueta por el ASUNTO (su vida privada). El clasificador
-#   obedecía una especificación equivocada. Ver la revisión 2026-08-14 del
-#   ADR 001.
+#   obedecía una especificación equivocada. Se corrigió la definición
+#   el 2026-08-14.
 # - Regla 0 nueva: citas y consultas médicas son "personal" aunque las mande
 #   una empresa automáticamente. El dinero de la salud sigue en "tramites".
 # - Los correos que la usuaria se manda a sí misma dejan de ser "personal"
@@ -281,7 +284,7 @@ una señal más para decidir la categoría, normalmente "otros".
 """
 
 
-def build_user_prompt(email: EmailData) -> str:
+def build_user_prompt(email: EmailData | Email) -> str:
     """
     Monta el mensaje con el correo a clasificar.
 
@@ -348,9 +351,14 @@ class OllamaClient:
         return response.json()["message"]["content"]
 
 
-def classify_email(client: OllamaClient, email: EmailData) -> ClassificationResult:
+def classify_email(
+    client: OllamaClient, email: EmailData | Email
+) -> ClassificationResult:
     """
     Clasifica un correo. Lanza excepción si la respuesta no valida.
+
+    Vale tanto el correo recién traído de Gmail (EmailData) como el guardado en
+    la base (Email): solo se leen remitente, asunto y extracto.
 
     Quien llame decide qué hacer con el fallo. La política del proyecto es no
     inventarse una categoría: si el modelo no da algo válido, el correo se
