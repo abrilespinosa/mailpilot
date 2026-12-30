@@ -29,7 +29,7 @@ CLIENT_SECRET_PATH = CREDENTIALS_DIR / "client_secret.json"
 TOKEN_PATH = CREDENTIALS_DIR / "token.json"
 
 
-def _token_tiene_los_scopes() -> bool:
+def _token_has_scopes() -> bool:
     """
     ¿El token guardado fue emitido con los permisos que pedimos ahora?
 
@@ -49,18 +49,18 @@ def _token_tiene_los_scopes() -> bool:
     except (OSError, json.JSONDecodeError):
         return False
 
-    concedidos = set(info.get("scopes") or [])
-    faltan = set(SCOPES) - concedidos
+    granted = set(info.get("scopes") or [])
+    missing = set(SCOPES) - granted
 
-    if faltan:
-        print(f"El token guardado no incluye: {', '.join(sorted(faltan))}")
+    if missing:
+        print(f"El token guardado no incluye: {', '.join(sorted(missing))}")
         print("Los permisos no se amplían refrescando. Reautenticando...")
         return False
 
     return True
 
 
-class NecesitaReautenticacion(Exception):
+class ReauthenticationRequired(Exception):
     """
     Hace falta el flujo de navegador y quien llamó dijo que no podía abrirlo.
 
@@ -74,23 +74,23 @@ class NecesitaReautenticacion(Exception):
     """
 
 
-def get_credentials(interactivo: bool = True) -> Credentials:
+def get_credentials(interactive: bool = True) -> Credentials:
     """
     Devuelve credenciales válidas, reutilizando el token guardado si existe
     y sigue siendo válido, o refrescándolo si ha caducado.
 
-    `interactivo=True` (el defecto) permite abrir el navegador si no queda otra.
+    `interactive=True` (el defecto) permite abrir el navegador si no queda otra.
     Es lo que quieren los scripts de `scripts/`, que los lanza una persona
     delante de una terminal.
 
-    `interactivo=False` lo prohíbe y lanza `NecesitaReautenticacion`. Es lo que
+    `interactive=False` lo prohíbe y lanza `ReauthenticationRequired`. Es lo que
     tiene que usar CUALQUIER código que atienda una petición HTTP. El defecto es
     el permisivo porque romper los scripts sería peor, pero el servidor lo pone
     explícito y hay un test que lo vigila.
     """
     creds: Credentials | None = None
 
-    if TOKEN_PATH.exists() and _token_tiene_los_scopes():
+    if TOKEN_PATH.exists() and _token_has_scopes():
         creds = Credentials.from_authorized_user_file(str(TOKEN_PATH), SCOPES)
 
     if not creds or not creds.valid:
@@ -107,8 +107,8 @@ def get_credentials(interactivo: bool = True) -> Credentials:
         if not creds:
             # EL CORTE. Antes de tocar nada que pueda bloquear, comprobar si
             # quien llama puede permitirse un navegador. El servidor no.
-            if not interactivo:
-                raise NecesitaReautenticacion(
+            if not interactive:
+                raise ReauthenticationRequired(
                     "El token de Gmail ha caducado o no existe. Reautentica "
                     "desde una terminal:  python scripts/connect_gmail.py"
                 )

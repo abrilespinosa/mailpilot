@@ -46,11 +46,11 @@ from mailpilot.models import (
 
 # Correos de mentira, escritos para que la demo enseñe algo, no para rellenar.
 #
-# `propuesta` es lo que "diría el modelo". Dos de ellas están MAL a propósito:
+# `proposal` es lo que "diría el modelo". Dos de ellas están MAL a propósito:
 # una demo en la que la IA acierta siempre no enseña para qué existe el paso
 # humano, que es de lo que va el proyecto entero.
 #
-# `motivo` es la explicación que acompañaría a la propuesta. NO sale de un
+# `reason` es la explicación que acompañaría a la propuesta. NO sale de un
 # modelo: está escrita a mano, como todo lo demás de este archivo. Antes decía
 # literalmente "clasificación de demostración, no sale de un modelo", que era
 # honesto pero dejaba en blanco la línea más visible de cada tarjeta justo en
@@ -60,7 +60,7 @@ from mailpilot.models import (
 # encabezado de este archivo, no una frase repetida diez veces.
 #
 #   (remitente, asunto, extracto, propuesta_del_modelo, confianza, motivo)
-CORREOS = [
+DEMO_EMAILS = [
     (
         "citas@centromedico.example",
         "Recordatorio: cita con Dermatología el 21 de agosto",
@@ -183,13 +183,13 @@ def main():
     # CREATE DATABASE no puede ir dentro de una transacción, y hay que lanzarlo
     # conectado a otra base distinta de la que se crea.
     admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
-    with admin.connect() as conexion:
-        existe = conexion.execute(
+    with admin.connect() as connection:
+        exists = connection.execute(
             text("SELECT 1 FROM pg_database WHERE datname = :nombre"),
             {"nombre": demo.database},
         ).scalar()
-        if not existe:
-            conexion.execute(text(f'CREATE DATABASE "{demo.database}"'))
+        if not exists:
+            connection.execute(text(f'CREATE DATABASE "{demo.database}"'))
             print(f"Creada la base de datos {demo.database}")
     admin.dispose()
 
@@ -199,55 +199,55 @@ def main():
 
     from datetime import datetime, timedelta, timezone
 
-    ahora = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
 
-    with Session(engine) as sesion:
-        for numero, (
-            remitente,
-            asunto,
-            extracto,
-            propuesta,
-            confianza,
-            motivo,
-        ) in enumerate(CORREOS):
-            correo = Email(
-                gmail_message_id=f"demo-{numero:03d}",
-                gmail_thread_id=f"demo-hilo-{numero:03d}",
-                subject=asunto,
-                sender=remitente,
-                snippet=extracto,
-                received_at=ahora - timedelta(hours=numero * 3),
+    with Session(engine) as session:
+        for number, (
+            sender,
+            subject,
+            snippet,
+            proposal,
+            confidence,
+            reason,
+        ) in enumerate(DEMO_EMAILS):
+            email = Email(
+                gmail_message_id=f"demo-{number:03d}",
+                gmail_thread_id=f"demo-hilo-{number:03d}",
+                subject=subject,
+                sender=sender,
+                snippet=snippet,
+                received_at=now - timedelta(hours=number * 3),
                 raw_labels=["INBOX", "UNREAD"],
                 en_papelera=False,
             )
-            sesion.add(correo)
-            sesion.flush()
+            session.add(email)
+            session.flush()
 
-            sesion.add(
+            session.add(
                 Classification(
-                    email_id=correo.id,
-                    category=propuesta,
-                    confidence=confianza,
-                    reasoning=motivo,
+                    email_id=email.id,
+                    category=proposal,
+                    confidence=confidence,
+                    reasoning=reason,
                     # La marca de que esto no sale de un modelo vive AQUÍ, en
                     # un campo que se guarda con cada fila, no en un texto que
                     # hay que repetir en la pantalla.
                     model_used="demo",
                 )
             )
-            sesion.add(
+            session.add(
                 ActionProposal(
-                    email_id=correo.id,
+                    email_id=email.id,
                     proposed_action=ProposedAction.CATEGORIZE,
-                    category=propuesta,
-                    reason=motivo,
-                    confidence=confianza,
+                    category=proposal,
+                    reason=reason,
+                    confidence=confidence,
                     status=ProposalStatus.PENDING,
                 )
             )
-        sesion.commit()
+        session.commit()
 
-    print(f"\n{len(CORREOS)} correos inventados sembrados en {demo.database}.")
+    print(f"\n{len(DEMO_EMAILS)} correos inventados sembrados en {demo.database}.")
     print("Ninguno es real: se pueden enseñar en capturas y vídeo sin problema.\n")
     print("Arranca el dashboard contra la demo:\n")
     # El comando NO puede llevar la cadena de conexión dentro: este script
@@ -259,7 +259,7 @@ def main():
     print("  DATABASE_URL=\"$(grep -m1 '^DATABASE_URL' .env | cut -d= -f2-)_demo\" \\")
     print("      uvicorn mailpilot.api:app\n")
     print("  http://localhost:8000/   (modo ciego, el que viene por defecto)")
-    print("  http://localhost:8000/?ciego=0   enseña lo que propuso el modelo\n")
+    print("  http://localhost:8000/?blind=0   enseña lo que propuso el modelo\n")
     print("Dos propuestas están MAL a propósito: la cita médica y la")
     print("convocatoria vecinal. Sin errores no se ve para qué está la persona.")
 

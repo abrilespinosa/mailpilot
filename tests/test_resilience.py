@@ -26,8 +26,8 @@ from tests.test_gmail_actions import (
     FakeLabels,
     FakeWritableMessages,
     FakeWritableService,
-    encolar,
-    preparar_decidida,
+    queue,
+    prepare_decided,
 )
 
 pytestmark = pytest.mark.db
@@ -47,21 +47,21 @@ def test_sin_navegador_disponible_avisa_en_vez_de_bloquear(monkeypatch, tmp_path
     callback no llega nunca, así que la petición no termina, el botón del
     dashboard gira para siempre y no hay ni un mensaje que lo explique.
 
-    Con `interactivo=False` sale una excepción con la instrucción exacta.
+    Con `interactive=False` sale una excepción con la instrucción exacta.
     """
     monkeypatch.setattr(auth, "TOKEN_PATH", tmp_path / "no-existe.json")
 
-    def no_deberia_llamarse(*args, **kwargs):
+    def should_not_be_called(*args, **kwargs):
         raise AssertionError("¡Ha intentado abrir el navegador desde el servidor!")
 
     monkeypatch.setattr(auth.InstalledAppFlow, "from_client_secrets_file",
-                        no_deberia_llamarse)
+                        should_not_be_called)
 
-    with pytest.raises(auth.NecesitaReautenticacion) as fallo:
-        auth.get_credentials(interactivo=False)
+    with pytest.raises(auth.ReauthenticationRequired) as failure:
+        auth.get_credentials(interactive=False)
 
     # El mensaje tiene que decir QUÉ hacer, no solo que algo va mal.
-    assert "scripts/connect_gmail.py" in str(fallo.value)
+    assert "scripts/connect_gmail.py" in str(failure.value)
 
 
 def test_los_scripts_si_pueden_abrir_el_navegador(monkeypatch, tmp_path):
@@ -73,34 +73,34 @@ def test_los_scripts_si_pueden_abrir_el_navegador(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "CLIENT_SECRET_PATH", tmp_path / "tampoco.json")
 
     # Llega hasta el punto de buscar el client_secret, que es más allá de donde
-    # habría cortado `interactivo=False`.
+    # habría cortado `interactive=False`.
     with pytest.raises(FileNotFoundError):
         auth.get_credentials()
 
 
 def test_el_servidor_nunca_pide_credenciales_interactivas():
     """
-    Guardarraíl de código fuente, como `test_limites_gmail.py`.
+    Guardarraíl de código fuente, como `test_gmail_limits.py`.
 
-    La API construye su cliente en UN solo sitio, `_servicio_gmail()`, y ese
-    sitio pasa `interactivo=False`. Si alguien añadiera otro `get_service()`
+    La API construye su cliente en UN solo sitio, `_gmail_service()`, y ese
+    sitio pasa `interactive=False`. Si alguien añadiera otro `get_service()`
     suelto en api.py, volvería el cuelgue sin que nadie se enterase.
     """
     from pathlib import Path
 
-    fuente = (
+    source = (
         Path(__file__).resolve().parents[1] / "src" / "mailpilot" / "api.py"
     ).read_text()
 
-    llamadas = [
-        linea.strip()
-        for linea in fuente.splitlines()
-        if "get_service(" in linea and not linea.lstrip().startswith("#")
+    calls = [
+        line.strip()
+        for line in source.splitlines()
+        if "get_service(" in line and not line.lstrip().startswith("#")
     ]
 
-    assert llamadas == ["return get_service(interactivo=False)"], (
-        "La API solo puede construir el cliente de Gmail en _servicio_gmail(), "
-        f"y siempre con interactivo=False. Encontrado: {llamadas}"
+    assert calls == ["return get_service(interactive=False)"], (
+        "La API solo puede construir el cliente de Gmail en _gmail_service(), "
+        f"y siempre con interactive=False. Encontrado: {calls}"
     )
 
 
@@ -109,17 +109,17 @@ def test_el_servidor_nunca_pide_credenciales_interactivas():
 # ---------------------------------------------------------------------------
 
 
-class RespuestaFalsa:
+class FakeResponse:
     def __init__(self, status):
         self.status = status
         self.reason = "de mentira"
 
 
-def error_http(codigo):
-    return HttpError(RespuestaFalsa(codigo), b"{}")
+def http_error(status_code):
+    return HttpError(FakeResponse(status_code), b"{}")
 
 
-class MessagesQueFallan(FakeWritableMessages):
+class FailingMessages(FakeWritableMessages):
     """Falla siempre con el error que se le diga."""
 
     def __init__(self, error):
@@ -130,8 +130,8 @@ class MessagesQueFallan(FakeWritableMessages):
         raise self._error
 
 
-@pytest.mark.parametrize("codigo", [429, 500, 502, 503, 504])
-def test_los_errores_pasajeros_no_matan_la_accion(session, codigo):
+@pytest.mark.parametrize("status_code", [429, 500, 502, 503, 504])
+def test_los_errores_pasajeros_no_matan_la_accion(session, status_code):
     """
     LA RAZÓN DE SER DE TODO ESTO.
 
@@ -139,38 +139,38 @@ def test_los_errores_pasajeros_no_matan_la_accion(session, codigo):
     `failed` igual que un 404, y no había ningún camino para reintentarlo:
     ni endpoint ni función. Cada límite de ritmo era una acción perdida.
     """
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
-        MessagesQueFallan(error_http(codigo)),
+        FailingMessages(http_error(status_code)),
         FakeLabels({"Promociones": "Label_7"}),
     )
 
-    with pytest.raises(gmail_actions.ErrorPasajero):
-        gmail_actions.ejecutar(session, service, accion)
+    with pytest.raises(gmail_actions.TransientError):
+        gmail_actions.execute_action(session, service, action)
 
-    assert accion.status is GmailActionStatus.PENDING   # se reintentará sola
-    assert accion.intentos == 1
-    assert accion.detail["pasajero"] is True
+    assert action.status is GmailActionStatus.PENDING   # se reintentará sola
+    assert action.intentos == 1
+    assert action.detail["pasajero"] is True
 
 
-@pytest.mark.parametrize("codigo", [400, 403, 404])
-def test_los_errores_definitivos_si_marcan_fallo(session, codigo):
+@pytest.mark.parametrize("status_code", [400, 403, 404])
+def test_los_errores_definitivos_si_marcan_fallo(session, status_code):
     """
     Un correo que ya no existe no mejora reintentando. Repetirlo cinco veces
     solo gasta cuota y esconde el problema real.
     """
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
-        MessagesQueFallan(error_http(codigo)),
+        FailingMessages(http_error(status_code)),
         FakeLabels({"Promociones": "Label_7"}),
     )
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    assert accion.status is GmailActionStatus.FAILED
-    assert accion.intentos == 1
+    assert action.status is GmailActionStatus.FAILED
+    assert action.intentos == 1
 
 
 def test_un_fallo_pasajero_eterno_acaba_rindiendose(session):
@@ -178,23 +178,23 @@ def test_un_fallo_pasajero_eterno_acaba_rindiendose(session):
     El tope existe para que una acción imposible no bloquee la cola para
     siempre. Reintentar sin límite es otra forma de colgarse.
     """
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
-        MessagesQueFallan(error_http(429)),
+        FailingMessages(http_error(429)),
         FakeLabels({"Promociones": "Label_7"}),
     )
 
-    for _ in range(gmail_actions.MAX_INTENTOS - 1):
-        with pytest.raises(gmail_actions.ErrorPasajero):
-            gmail_actions.ejecutar(session, service, accion)
-        assert accion.status is GmailActionStatus.PENDING
+    for _ in range(gmail_actions.MAX_ATTEMPTS - 1):
+        with pytest.raises(gmail_actions.TransientError):
+            gmail_actions.execute_action(session, service, action)
+        assert action.status is GmailActionStatus.PENDING
 
     # El último no relanza: se rinde y lo deja escrito.
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    assert accion.status is GmailActionStatus.FAILED
-    assert accion.intentos == gmail_actions.MAX_INTENTOS
+    assert action.status is GmailActionStatus.FAILED
+    assert action.intentos == gmail_actions.MAX_ATTEMPTS
 
 
 def test_un_corte_de_red_cuenta_como_pasajero(session):
@@ -202,33 +202,33 @@ def test_un_corte_de_red_cuenta_como_pasajero(session):
     Que se caiga el wifi no dice nada sobre si la acción era válida. Estos
     errores no traen código HTTP, así que se reconocen por su tipo.
     """
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
-        MessagesQueFallan(ConnectionError("se cayó la red")),
+        FailingMessages(ConnectionError("se cayó la red")),
         FakeLabels({"Promociones": "Label_7"}),
     )
 
-    with pytest.raises(gmail_actions.ErrorPasajero):
-        gmail_actions.ejecutar(session, service, accion)
+    with pytest.raises(gmail_actions.TransientError):
+        gmail_actions.execute_action(session, service, action)
 
-    assert accion.status is GmailActionStatus.PENDING
+    assert action.status is GmailActionStatus.PENDING
 
 
 def test_el_reintento_queda_en_el_audit_log(session):
     """Un reintento silencioso es indistinguible de que no pase nada."""
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
-        MessagesQueFallan(error_http(429)),
+        FailingMessages(http_error(429)),
         FakeLabels({"Promociones": "Label_7"}),
     )
 
-    with pytest.raises(gmail_actions.ErrorPasajero):
-        gmail_actions.ejecutar(session, service, accion)
+    with pytest.raises(gmail_actions.TransientError):
+        gmail_actions.execute_action(session, service, action)
 
-    registro = session.execute(
+    log_entry = session.execute(
         select(AuditLog).where(AuditLog.event_type == "gmail_action_reintentable")
     ).scalars().one()
-    assert registro.detail["intentos"] == 1
-    assert registro.email_id == email.id
+    assert log_entry.detail["intentos"] == 1
+    assert log_entry.email_id == email.id

@@ -42,16 +42,16 @@ class EmailData:
     raw_labels: list[str]
 
 
-def get_service(interactivo: bool = True):
+def get_service(interactive: bool = True):
     """
     Devuelve un cliente autenticado de la Gmail API.
 
-    `interactivo=False` hace que caducar el token lance
-    `auth.NecesitaReautenticacion` en vez de abrir el navegador. Es obligatorio
+    `interactive=False` hace que caducar el token lance
+    `auth.ReauthenticationRequired` en vez de abrir el navegador. Es obligatorio
     en todo lo que atienda peticiones HTTP: ver el docstring de
     `auth.get_credentials`.
     """
-    return build("gmail", "v1", credentials=get_credentials(interactivo=interactivo))
+    return build("gmail", "v1", credentials=get_credentials(interactive=interactive))
 
 
 def list_message_ids(service, limit: int = 10) -> list[str]:
@@ -158,7 +158,7 @@ def fetch_messages(service, message_ids: list[str]) -> list[EmailData]:
     return [fetch_message(service, message_id) for message_id in message_ids]
 
 
-def ids_en_papelera(service) -> set[str]:
+def trashed_ids(service) -> set[str]:
     """
     Los ids de todos los mensajes que están en la papelera de Gmail.
 
@@ -170,41 +170,41 @@ def ids_en_papelera(service) -> set[str]:
     un correo tirado desaparezca de la ingestión y su fila se quede con datos
     viejos: nunca vuelve a pasar por el upsert.
     """
-    encontrados: set[str] = set()
+    found: set[str] = set()
     page_token: str | None = None
 
     while True:
-        respuesta = (
+        response = (
             service.users()
             .messages()
             .list(userId="me", q="in:trash", maxResults=500, pageToken=page_token)
             .execute()
         )
-        encontrados.update(m["id"] for m in respuesta.get("messages", []))
+        found.update(m["id"] for m in response.get("messages", []))
 
-        page_token = respuesta.get("nextPageToken")
+        page_token = response.get("nextPageToken")
         if not page_token:
-            return encontrados
+            return found
 
 
 # Tope de lo que se manda al navegador. Un correo con imágenes incrustadas en
 # base64 puede pesar megas, y para decidir una categoría sobran unos miles de
 # caracteres. No es seguridad, es no colgar la pestaña.
-MAXIMO_CUERPO = 20_000
+MAX_BODY_LENGTH = 20_000
 
 # Los correos comerciales meten enlaces de seguimiento de 300 caracteres, y
 # llegan a ser la mayor parte del texto. Para decidir una categoría no aportan
 # nada y tapan lo que sí importa, así que se colapsan. Los enlaces cortos se
 # dejan tal cual: ahí el dominio se lee y a veces es justo el dato que decide.
-_ENLACE_LARGO = re.compile(r"https?://\S{60,}")
+_LONG_LINK = re.compile(r"https?://\S{60,}")
 
 # Caracteres invisibles que Gmail intercala a cientos para forzar el ancho de
 # la vista previa: espacios de ancho cero, uniones de grafemas, guiones
 # blandos. No se ven pero ocupan, y dejan el texto lleno de basura ilegible.
-_INVISIBLES = re.compile("[\u200b-\u200d\u034f\u00ad\ufeff\u2060]")
+_INVISIBLE_CHARS = re.compile("[\u200b-\u200d\u034f\u00ad\ufeff\u2060]")
 
 
-class _SinEtiquetas(HTMLParser):
+class _HTMLTextExtractor(HTMLParser):
     """
     Convierte HTML en texto plano quedándose solo con lo que se lee.
 
@@ -219,37 +219,37 @@ class _SinEtiquetas(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.trozos: list[str] = []
-        self._saltar = False
+        self.chunks: list[str] = []
+        self._skip = False
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style"):
-            self._saltar = True
+            self._skip = True
 
     def handle_endtag(self, tag):
         if tag in ("script", "style"):
-            self._saltar = False
+            self._skip = False
         elif tag in ("p", "br", "div", "tr", "li"):
-            self.trozos.append("\n")
+            self.chunks.append("\n")
 
     def handle_data(self, data):
-        if not self._saltar:
-            self.trozos.append(data)
+        if not self._skip:
+            self.chunks.append(data)
 
-    def texto(self) -> str:
+    def text(self) -> str:
         # Gmail mete mucho espaciador invisible para maquetar. Sin esta
         # limpieza el resultado sale con decenas de líneas en blanco seguidas.
-        crudo = "".join(self.trozos).replace("\u200c", " ").replace("\u00ad", "")
-        lineas = [linea.strip() for linea in crudo.splitlines()]
-        return "\n".join(linea for linea in lineas if linea)
+        raw_text = "".join(self.chunks).replace("\u200c", " ").replace("\u00ad", "")
+        lines = [line.strip() for line in raw_text.splitlines()]
+        return "\n".join(line for line in lines if line)
 
 
-def _decodificar(datos: str) -> str:
+def _decode(data: str) -> str:
     """base64url -> texto. Gmail codifica así el cuerpo de cada parte."""
-    return base64.urlsafe_b64decode(datos.encode()).decode("utf-8", errors="replace")
+    return base64.urlsafe_b64decode(data.encode()).decode("utf-8", errors="replace")
 
 
-def _recorrer_partes(payload: dict) -> tuple[str, str]:
+def _walk_parts(payload: dict) -> tuple[str, str]:
     """
     Recorre el árbol MIME y devuelve (texto_plano, texto_html).
 
@@ -257,22 +257,22 @@ def _recorrer_partes(payload: dict) -> tuple[str, str]:
     otra de HTML, `multipart/mixed` con adjuntos colgando... Por eso la función
     se llama a sí misma en vez de mirar solo el primer nivel.
     """
-    plano, html = "", ""
-    tipo = payload.get("mimeType", "")
-    datos = payload.get("body", {}).get("data")
+    plain, html = "", ""
+    kind = payload.get("mimeType", "")
+    data = payload.get("body", {}).get("data")
 
-    if datos:
-        if tipo == "text/plain":
-            plano = _decodificar(datos)
-        elif tipo == "text/html":
-            html = _decodificar(datos)
+    if data:
+        if kind == "text/plain":
+            plain = _decode(data)
+        elif kind == "text/html":
+            html = _decode(data)
 
-    for parte in payload.get("parts", []):
-        hijo_plano, hijo_html = _recorrer_partes(parte)
-        plano = plano or hijo_plano
-        html = html or hijo_html
+    for part in payload.get("parts", []):
+        child_plain, child_html = _walk_parts(part)
+        plain = plain or child_plain
+        html = html or child_html
 
-    return plano, html
+    return plain, html
 
 
 def fetch_body(service, message_id: str) -> str:
@@ -299,21 +299,21 @@ def fetch_body(service, message_id: str) -> str:
         .execute()
     )
 
-    plano, html = _recorrer_partes(raw.get("payload", {}))
+    plain, html = _walk_parts(raw.get("payload", {}))
 
-    if not plano and html:
-        parser = _SinEtiquetas()
+    if not plain and html:
+        parser = _HTMLTextExtractor()
         parser.feed(html)
-        plano = parser.texto()
+        plain = parser.text()
 
     # Si no hay ni una cosa ni la otra queda el snippet, que siempre viene.
-    texto = plano.strip() or raw.get("snippet", "")
-    texto = _INVISIBLES.sub("", texto)
+    text = plain.strip() or raw.get("snippet", "")
+    text = _INVISIBLE_CHARS.sub("", text)
     # El relleno venía en pares "invisible + espacio": al quitar el invisible
     # queda una tirada de espacios igual de larga. Se colapsan.
-    texto = re.sub(r"[ \t]{3,}", " ", texto)
-    texto = _ENLACE_LARGO.sub("[enlace]", texto)
+    text = re.sub(r"[ \t]{3,}", " ", text)
+    text = _LONG_LINK.sub("[enlace]", text)
 
     # Tras quitar los enlaces quedan bloques de líneas vacías donde estaban.
-    texto = re.sub(r"\n{3,}", "\n\n", texto)
-    return texto[:MAXIMO_CUERPO]
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text[:MAX_BODY_LENGTH]

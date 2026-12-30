@@ -20,9 +20,9 @@ from mailpilot.models import (
     GmailActionType,
     ProposalStatus,
 )
-from mailpilot.gmail_queue import cancelar_papelera
+from mailpilot.gmail_queue import cancel_trash_request
 from mailpilot.emails import save_classification, upsert_emails
-from mailpilot.proposals import decidir_propuesta, generar_propuestas
+from mailpilot.proposals import decide_proposal, generate_proposals
 from tests.fakes import FakeLabels, FakeWritableMessages, FakeWritableService
 from tests.test_emails import make_email
 
@@ -34,30 +34,30 @@ def service():
     return FakeWritableService(FakeWritableMessages(), FakeLabels())
 
 
-def preparar_decidida(session, categoria=Category.PROMOCIONES, elegida=None):
+def prepare_decided(session, category=Category.PROMOCIONES, chosen=None):
     """Un correo clasificado, con propuesta ya decidida por la usuaria."""
     upsert_emails(session, [make_email("a")])
     email = session.execute(select(Email)).scalar_one()
     save_classification(
         session,
         email_id=email.id,
-        category=categoria,
+        category=category,
         confidence=0.9,
         reasoning="porque sí",
         model_used="qwen3:8b",
     )
-    generar_propuestas(session)
-    propuesta = session.execute(select(ActionProposal)).scalar_one()
+    generate_proposals(session)
+    proposal = session.execute(select(ActionProposal)).scalar_one()
 
-    if elegida and elegida != categoria:
-        decidir_propuesta(session, propuesta.id, ProposalStatus.MODIFIED, elegida)
+    if chosen and chosen != category:
+        decide_proposal(session, proposal.id, ProposalStatus.MODIFIED, chosen)
     else:
-        decidir_propuesta(session, propuesta.id, ProposalStatus.APPROVED)
+        decide_proposal(session, proposal.id, ProposalStatus.APPROVED)
 
-    return email, propuesta
+    return email, proposal
 
 
-def encolar(session, email, accion, propuesta=None):
+def queue(session, email, action, proposal=None):
     """
     Devuelve la acción pendiente de ese tipo, creándola si no la hay.
 
@@ -65,24 +65,24 @@ def encolar(session, email, accion, propuesta=None):
     solo hay que recogerla. Crear otra chocaría con el índice único parcial,
     que es justo lo que debe pasar.
     """
-    ya = session.execute(
+    already = session.execute(
         select(GmailAction).where(
             GmailAction.email_id == email.id,
-            GmailAction.action == accion,
+            GmailAction.action == action,
             GmailAction.status == GmailActionStatus.PENDING,
         )
     ).scalar_one_or_none()
-    if ya is not None:
-        return ya
+    if already is not None:
+        return already
 
-    fila = GmailAction(
+    row = GmailAction(
         email_id=email.id,
-        action=accion,
-        action_proposal_id=propuesta.id if propuesta else None,
+        action=action,
+        action_proposal_id=proposal.id if proposal else None,
     )
-    session.add(fila)
+    session.add(row)
     session.commit()
-    return fila
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -97,23 +97,23 @@ def test_las_etiquetas_se_llaman_como_las_ve_la_usuaria(session, service):
     El enum interno sigue sin tildes: los identificadores del código y lo
     que lee una persona son cosas distintas.
     """
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
     assert service.labels().create_calls[0]["body"]["name"] == "Promociones"
-    assert accion.detail == {"etiqueta": "Promociones", "archivado": True}
+    assert action.detail == {"etiqueta": "Promociones", "archivado": True}
 
 
 def test_no_recrea_una_etiqueta_que_ya_existe(session):
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
         FakeWritableMessages(), FakeLabels({"Promociones": "Label_7"})
     )
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
     assert service.labels().create_calls == []
     assert service.messages().modify_calls[0]["body"] == {
@@ -138,8 +138,8 @@ def test_nunca_quita_una_etiqueta_que_no_sea_suya(session):
     proyecto. Lo que sigue siendo intocable es todo lo demás, y en concreto
     UNREAD y STARRED, que se colarían con un descuido al construir la lista.
     """
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
         FakeWritableMessages(),
         FakeLabels({
@@ -152,13 +152,13 @@ def test_nunca_quita_una_etiqueta_que_no_sea_suya(session):
         }),
     )
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    cuerpo = service.messages().modify_calls[0]["body"]
-    assert cuerpo["addLabelIds"] == ["Label_mp2"]
-    assert set(cuerpo["removeLabelIds"]) == {"Label_mp1", "INBOX"}
-    for intocable in ("Label_suya", "STARRED", "UNREAD"):
-        assert intocable not in cuerpo["removeLabelIds"]
+    body = service.messages().modify_calls[0]["body"]
+    assert body["addLabelIds"] == ["Label_mp2"]
+    assert set(body["removeLabelIds"]) == {"Label_mp1", "INBOX"}
+    for untouchable in ("Label_suya", "STARRED", "UNREAD"):
+        assert untouchable not in body["removeLabelIds"]
 
 
 def test_lo_quitable_es_un_conjunto_cerrado():
@@ -169,13 +169,13 @@ def test_lo_quitable_es_un_conjunto_cerrado():
     tú. Ampliarla tiene que costar un cambio visible en un test, igual que
     ampliar el enum de acciones.
     """
-    assert gmail_actions.QUITABLES == {
+    assert gmail_actions.REMOVABLE_LABELS == {
         "Personal", "Seguridad", "Trámites", "Compras", "Empleo",
         "Boletines", "Social", "Avisos", "Promociones", "Otros",
         "INBOX",
     }
-    for jamas in ("UNREAD", "STARRED", "IMPORTANT", "SPAM", "TRASH", "SENT"):
-        assert jamas not in gmail_actions.QUITABLES
+    for never in ("UNREAD", "STARRED", "IMPORTANT", "SPAM", "TRASH", "SENT"):
+        assert never not in gmail_actions.REMOVABLE_LABELS
 
 
 def test_clasificar_saca_el_correo_de_recibidos(session, service):
@@ -189,13 +189,13 @@ def test_clasificar_saca_el_correo_de_recibidos(session, service):
     Archivar NO borra: el correo sigue en Todos, sigue buscable y sigue con su
     etiqueta en la barra lateral. Volver a añadir INBOX lo deshace.
     """
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
     assert "INBOX" in service.messages().modify_calls[0]["body"]["removeLabelIds"]
-    assert accion.detail["archivado"] is True
+    assert action.detail["archivado"] is True
 
 
 def test_etiqueta_lo_que_eligio_la_usuaria_no_lo_que_dijo_la_ia(session, service):
@@ -207,26 +207,26 @@ def test_etiqueta_lo_que_eligio_la_usuaria_no_lo_que_dijo_la_ia(session, service
     ejecutar algo que la usuaria había rechazado, que es justo lo que el
     proyecto promete no hacer.
     """
-    email, propuesta = preparar_decidida(
-        session, categoria=Category.PROMOCIONES, elegida=Category.EMPLEO
+    email, proposal = prepare_decided(
+        session, category=Category.PROMOCIONES, chosen=Category.EMPLEO
     )
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    assert accion.detail["etiqueta"] == "Empleo"
+    assert action.detail["etiqueta"] == "Empleo"
 
 
 def test_no_etiqueta_si_la_usuaria_no_ha_decidido(session, service):
     """Sin decisión humana no hay etiqueta: la acción falla, no adivina."""
     upsert_emails(session, [make_email("a")])
     email = session.execute(select(Email)).scalar_one()
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL)
+    action = queue(session, email, GmailActionType.APPLY_LABEL)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    assert accion.status is GmailActionStatus.FAILED
-    assert "ValueError" in accion.detail["error"]
+    assert action.status is GmailActionStatus.FAILED
+    assert "ValueError" in action.detail["error"]
     assert service.messages().modify_calls == []
 
 
@@ -240,14 +240,14 @@ def test_mover_a_papelera_usa_trash_no_delete(session, service):
     `messages.trash` es reversible 30 días. `messages.delete` no existe en este
     proyecto y además sería imposible: exige un scope que no pedimos.
     """
-    email, _ = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.MOVE_TO_TRASH)
+    email, _ = prepare_decided(session)
+    action = queue(session, email, GmailActionType.MOVE_TO_TRASH)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
     assert service.messages().trash_calls[0]["id"] == email.gmail_message_id
-    assert accion.status is GmailActionStatus.EXECUTED
-    assert accion.detail["reversible_dias"] == 30
+    assert action.status is GmailActionStatus.EXECUTED
+    assert action.detail["reversible_dias"] == 30
 
 
 def test_la_papelera_no_necesita_propuesta(session, service):
@@ -257,11 +257,11 @@ def test_la_papelera_no_necesita_propuesta(session, service):
     """
     upsert_emails(session, [make_email("a")])
     email = session.execute(select(Email)).scalar_one()
-    accion = encolar(session, email, GmailActionType.MOVE_TO_TRASH)
+    action = queue(session, email, GmailActionType.MOVE_TO_TRASH)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    assert accion.status is GmailActionStatus.EXECUTED
+    assert action.status is GmailActionStatus.EXECUTED
 
 
 # ---------------------------------------------------------------------------
@@ -270,22 +270,22 @@ def test_la_papelera_no_necesita_propuesta(session, service):
 
 
 def test_un_fallo_de_gmail_no_se_traga_en_silencio(session):
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
     service = FakeWritableService(
-        FakeWritableMessages(fallar_con=RuntimeError("503 Service Unavailable")),
+        FakeWritableMessages(fail_with=RuntimeError("503 Service Unavailable")),
         FakeLabels({"Promociones": "Label_1"}),
     )
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    assert accion.status is GmailActionStatus.FAILED
-    assert "503" in accion.detail["error"]
+    assert action.status is GmailActionStatus.FAILED
+    assert "503" in action.detail["error"]
 
-    registro = session.execute(
+    log_entry = session.execute(
         select(AuditLog).where(AuditLog.event_type == "gmail_action_failed")
     ).scalars().one()
-    assert registro.detail["accion"] == "apply_label"
+    assert log_entry.detail["accion"] == "apply_label"
 
 
 def test_no_reejecuta_lo_ya_ejecutado(session, service):
@@ -293,32 +293,32 @@ def test_no_reejecuta_lo_ya_ejecutado(session, service):
     Corta antes de llamar a Gmail en vez de fiarse solo de que la API sea
     idempotente. Una llamada que no se hace no puede fallar.
     """
-    email, _ = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.MOVE_TO_TRASH)
+    email, _ = prepare_decided(session)
+    action = queue(session, email, GmailActionType.MOVE_TO_TRASH)
 
-    gmail_actions.ejecutar(session, service, accion)
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
+    gmail_actions.execute_action(session, service, action)
 
     assert len(service.messages().trash_calls) == 1
 
 
 def test_cada_ejecucion_queda_en_el_audit_log(session, service):
-    email, propuesta = preparar_decidida(session)
-    accion = encolar(session, email, GmailActionType.APPLY_LABEL, propuesta)
+    email, proposal = prepare_decided(session)
+    action = queue(session, email, GmailActionType.APPLY_LABEL, proposal)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
-    registro = session.execute(
+    log_entry = session.execute(
         select(AuditLog).where(AuditLog.event_type == "gmail_action_executed")
     ).scalars().one()
     # `archivado` está aquí a propósito: el nombre del enum no dice que además
     # se saque el correo de Recibidos, así que lo dice el registro.
-    assert registro.detail == {
+    assert log_entry.detail == {
         "accion": "apply_label",
         "etiqueta": "Promociones",
         "archivado": True,
     }
-    assert registro.email_id == email.id
+    assert log_entry.email_id == email.id
 
 
 # ---------------------------------------------------------------------------
@@ -326,14 +326,14 @@ def test_cada_ejecucion_queda_en_el_audit_log(session, service):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("prohibida", ["enviar", "send", "borrar", "delete", "responder"])
-def test_el_modulo_no_expone_funciones_de_envio_ni_borrado(prohibida):
+@pytest.mark.parametrize("forbidden", ["enviar", "send", "borrar", "delete", "responder"])
+def test_el_modulo_no_expone_funciones_de_envio_ni_borrado(forbidden):
     """
     La superficie pública es la garantía: si no existe la función, nadie la
     llama por error desde otro módulo.
     """
-    publicas = [n for n in dir(gmail_actions) if not n.startswith("_")]
-    assert not [n for n in publicas if prohibida in n.lower()]
+    public = [n for n in dir(gmail_actions) if not n.startswith("_")]
+    assert not [n for n in public if forbidden in n.lower()]
 
 
 # ---------------------------------------------------------------------------
@@ -349,49 +349,49 @@ def test_de_la_decision_a_gmail(session, service):
     Al final, en Gmail: etiqueta `MailPilot/trabajo` y el mensaje en la
     papelera. Y en la base de datos, todo el rastro de por qué.
     """
-    email, propuesta = preparar_decidida(
-        session, categoria=Category.PROMOCIONES, elegida=Category.EMPLEO
+    email, proposal = prepare_decided(
+        session, category=Category.PROMOCIONES, chosen=Category.EMPLEO
     )
-    from mailpilot.gmail_queue import encolar_accion
+    from mailpilot.gmail_queue import queue_action
 
     # Aprobar/corregir ya encoló la etiqueta; la papelera la pide ella aparte.
-    encolar_accion(session, email.id, GmailActionType.MOVE_TO_TRASH)
+    queue_action(session, email.id, GmailActionType.MOVE_TO_TRASH)
 
-    from mailpilot.gmail_queue import acciones_pendientes
+    from mailpilot.gmail_queue import pending_actions
 
-    pendientes = acciones_pendientes(session)
-    assert len(pendientes) == 2
+    pending = pending_actions(session)
+    assert len(pending) == 2
 
-    for accion in pendientes:
-        gmail_actions.ejecutar(session, service, accion)
+    for action in pending:
+        gmail_actions.execute_action(session, service, action)
 
     assert service.labels().create_calls[0]["body"]["name"] == "Empleo"
     assert service.messages().trash_calls[0]["id"] == email.gmail_message_id
-    assert all(a.status is GmailActionStatus.EXECUTED for a in pendientes)
+    assert all(a.status is GmailActionStatus.EXECUTED for a in pending)
 
     # Lo tirado NO desaparece del cálculo del acierto: sigue siendo una
     # corrección del modelo, esté en la papelera o no (ADR 002).
-    assert propuesta.status is ProposalStatus.MODIFIED
+    assert proposal.status is ProposalStatus.MODIFIED
 
 
 def test_tirar_un_correo_no_cambia_las_estadisticas_de_acierto(session, service):
     """
     EL CANARIO DEL ADR 002.
 
-    Si algún día hay que tocar `estadisticas()` para tener en cuenta lo tirado,
+    Si algún día hay que tocar `decision_stats()` para tener en cuenta lo tirado,
     es que los dos ejes se han mezclado. Aquí se comprueba que tirar un correo
     deja el acierto exactamente igual.
     """
-    from mailpilot.gmail_queue import encolar_accion
-    from mailpilot.proposals import estadisticas
+    from mailpilot.gmail_queue import queue_action
+    from mailpilot.proposals import decision_stats
 
-    email, _ = preparar_decidida(session)
-    antes = estadisticas(session)
+    email, _ = prepare_decided(session)
+    before = decision_stats(session)
 
-    accion = encolar(session, email, GmailActionType.MOVE_TO_TRASH)
-    gmail_actions.ejecutar(session, service, accion)
+    action = queue(session, email, GmailActionType.MOVE_TO_TRASH)
+    gmail_actions.execute_action(session, service, action)
 
-    assert estadisticas(session) == antes
+    assert decision_stats(session) == before
 
 
 # ---------------------------------------------------------------------------
@@ -400,16 +400,16 @@ def test_tirar_un_correo_no_cambia_las_estadisticas_de_acierto(session, service)
 
 
 def test_recuperar_saca_de_la_papelera(session, service):
-    email, _ = preparar_decidida(session)
+    email, _ = prepare_decided(session)
     email.en_papelera = True
     session.commit()
-    accion = encolar(session, email, GmailActionType.RESTORE_FROM_TRASH)
+    action = queue(session, email, GmailActionType.RESTORE_FROM_TRASH)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
     assert service.messages().untrash_calls[0]["id"] == email.gmail_message_id
     assert email.en_papelera is False
-    assert accion.detail["recuperado"] is True
+    assert action.detail["recuperado"] is True
 
 
 def test_recuperar_devuelve_a_recibidos_solo_si_estaba_ahi(session, service):
@@ -421,15 +421,15 @@ def test_recuperar_devuelve_a_recibidos_solo_si_estaba_ahi(session, service):
     Se mira `raw_labels`, que es la foto de justo antes: un correo tirado
     desaparece de la ingestión, así que ese campo nunca se sobrescribió.
     """
-    email, _ = preparar_decidida(session)          # make_email trae INBOX
+    email, _ = prepare_decided(session)          # make_email trae INBOX
     email.en_papelera = True
     session.commit()
-    accion = encolar(session, email, GmailActionType.RESTORE_FROM_TRASH)
+    action = queue(session, email, GmailActionType.RESTORE_FROM_TRASH)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
     assert service.messages().modify_calls[-1]["body"] == {"addLabelIds": ["INBOX"]}
-    assert accion.detail["a_recibidos"] is True
+    assert action.detail["a_recibidos"] is True
 
 
 def test_recuperar_algo_archivado_no_lo_desarchiva(session, service):
@@ -438,13 +438,13 @@ def test_recuperar_algo_archivado_no_lo_desarchiva(session, service):
     email = session.execute(select(Email)).scalar_one()
     email.en_papelera = True
     session.commit()
-    accion = encolar(session, email, GmailActionType.RESTORE_FROM_TRASH)
+    action = queue(session, email, GmailActionType.RESTORE_FROM_TRASH)
 
-    gmail_actions.ejecutar(session, service, accion)
+    gmail_actions.execute_action(session, service, action)
 
     assert service.messages().untrash_calls
     assert service.messages().modify_calls == []
-    assert accion.detail["a_recibidos"] is False
+    assert action.detail["a_recibidos"] is False
 
 
 def test_recuperar_devuelve_tambien_su_categoria(session, service):
@@ -455,10 +455,10 @@ def test_recuperar_devuelve_tambien_su_categoria(session, service):
     aplicara la etiqueta: sin esto reaparecería sin clasificar, aunque la
     decisión llevara semanas guardada.
     """
-    from mailpilot.gmail_queue import acciones_pendientes, pedir_recuperacion
+    from mailpilot.gmail_queue import pending_actions, queue_restore
 
-    email, propuesta = preparar_decidida(
-        session, categoria=Category.PROMOCIONES, elegida=Category.EMPLEO
+    email, proposal = prepare_decided(
+        session, category=Category.PROMOCIONES, chosen=Category.EMPLEO
     )
     # Se tiró antes de aplicar nada: la etiqueta pendiente se descarta.
     for a in session.execute(select(GmailAction)).scalars().all():
@@ -466,16 +466,16 @@ def test_recuperar_devuelve_tambien_su_categoria(session, service):
     email.en_papelera = True
     session.commit()
 
-    assert pedir_recuperacion(session, email.id) is True
+    assert queue_restore(session, email.id) is True
 
-    tipos = {a.action for a in acciones_pendientes(session)}
-    assert tipos == {
+    kinds = {a.action for a in pending_actions(session)}
+    assert kinds == {
         GmailActionType.RESTORE_FROM_TRASH,
         GmailActionType.APPLY_LABEL,
     }
 
-    for accion in acciones_pendientes(session):
-        gmail_actions.ejecutar(session, service, accion)
+    for action in pending_actions(session):
+        gmail_actions.execute_action(session, service, action)
 
     assert email.en_papelera is False
     assert service.labels().create_calls[0]["body"]["name"] == "Empleo"
@@ -495,25 +495,25 @@ def test_recuperar_deja_el_correo_en_recibidos_pese_a_que_etiquetar_archiva(
     Se ejecutan por `id`, así que la etiqueta va PRIMERO y la recuperación
     después. El gesto más reciente es el que manda.
     """
-    from mailpilot.gmail_queue import acciones_pendientes, pedir_recuperacion
+    from mailpilot.gmail_queue import pending_actions, queue_restore
 
-    email, propuesta = preparar_decidida(session)
+    email, proposal = prepare_decided(session)
     for a in session.execute(select(GmailAction)).scalars().all():
         session.delete(a)
     email.en_papelera = True
     email.raw_labels = ["INBOX", "TRASH"]   # estaba en Recibidos al tirarlo
     session.commit()
 
-    assert pedir_recuperacion(session, email.id) is True
+    assert queue_restore(session, email.id) is True
 
-    orden = [a.action for a in acciones_pendientes(session)]
-    assert orden == [
+    statement = [a.action for a in pending_actions(session)]
+    assert statement == [
         GmailActionType.APPLY_LABEL,
         GmailActionType.RESTORE_FROM_TRASH,
     ]
 
-    for accion in acciones_pendientes(session):
-        gmail_actions.ejecutar(session, service, accion)
+    for action in pending_actions(session):
+        gmail_actions.execute_action(session, service, action)
 
     # La última llamada a modify es la que deja el correo como queda, y tiene
     # que ser la que devuelve INBOX.
@@ -522,14 +522,14 @@ def test_recuperar_deja_el_correo_en_recibidos_pese_a_que_etiquetar_archiva(
 
 
 def test_pedir_recuperacion_dos_veces_no_duplica(session):
-    from mailpilot.gmail_queue import pedir_recuperacion
+    from mailpilot.gmail_queue import queue_restore
 
-    email, _ = preparar_decidida(session)
+    email, _ = prepare_decided(session)
     email.en_papelera = True
     session.commit()
 
-    assert pedir_recuperacion(session, email.id) is True
-    assert pedir_recuperacion(session, email.id) is False
+    assert queue_restore(session, email.id) is True
+    assert queue_restore(session, email.id) is False
 
 
 # ---------------------------------------------------------------------------
@@ -537,7 +537,7 @@ def test_pedir_recuperacion_dos_veces_no_duplica(session):
 # ---------------------------------------------------------------------------
 
 
-def _correo_con_papelera_pedida(session):
+def _email_with_trash_request(session):
     """Deja un correo con una petición de papelera pendiente."""
     upsert_emails(session, [make_email("t1")])
     email = session.execute(
@@ -556,9 +556,9 @@ def _correo_con_papelera_pedida(session):
 
 
 def test_cancelar_retira_la_peticion_de_papelera(session):
-    email = _correo_con_papelera_pedida(session)
+    email = _email_with_trash_request(session)
 
-    assert cancelar_papelera(session, email.id) is True
+    assert cancel_trash_request(session, email.id) is True
 
     quedan = (
         session.execute(
@@ -580,7 +580,7 @@ def test_cancelar_lo_que_no_estaba_pedido_no_es_un_error(session):
         select(Email).where(Email.gmail_message_id == "t2")
     ).scalar_one()
 
-    assert cancelar_papelera(session, email.id) is False
+    assert cancel_trash_request(session, email.id) is False
 
 
 def test_cancelar_NO_borra_una_papelera_YA_EJECUTADA(session):
@@ -591,7 +591,7 @@ def test_cancelar_NO_borra_una_papelera_YA_EJECUTADA(session):
     fila `executed`, la base diría que ese correo nunca se tiró —cuando sí se
     tiró— y `en_papelera` se quedaría sin nada que lo explique.
 
-    Para un correo que YA está en la papelera el camino es `pedir_recuperacion`,
+    Para un correo que YA está en la papelera el camino es `queue_restore`,
     que sí habla con Gmail. Son dos cosas distintas y este test las separa.
     """
     upsert_emails(session, [make_email("t3")])
@@ -608,9 +608,9 @@ def test_cancelar_NO_borra_una_papelera_YA_EJECUTADA(session):
     )
     session.commit()
 
-    assert cancelar_papelera(session, email.id) is False
+    assert cancel_trash_request(session, email.id) is False
 
-    sigue = session.execute(
+    still_there = session.execute(
         select(GmailAction).where(GmailAction.email_id == email.id)
     ).scalar_one()
-    assert sigue.status is GmailActionStatus.EXECUTED
+    assert still_there.status is GmailActionStatus.EXECUTED

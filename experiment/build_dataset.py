@@ -31,7 +31,7 @@ Un `test` se gasta al mirarlo: en cuanto conoces sus fallos concretos, cualquier
 ajuste que hagas está informado por él y el número deja de ser honesto. No se
 "desgasta" de a poco, se gasta entero y de golpe.
 
-`--nuevo-test` lo jubila y pone en su lugar las etiquetas nuevas. El test viejo
+`--replace-test` lo jubila y pone en su lugar las etiquetas nuevas. El test viejo
 NO se tira: pasa a `train`, porque está quemado para medir pero sigue siendo
 material válido para aprender.
 
@@ -41,10 +41,10 @@ de categorías. Comparar los dos es justo el error que costó 18,7 puntos
 imaginarios en la Fase 6.
 
 Uso:
-    python experiment/build_dataset.py               # crea el conjunto
-    python experiment/build_dataset.py --ampliar     # etiquetas nuevas -> train
-    python experiment/build_dataset.py --nuevo-test  # jubila el test, pone uno nuevo
-    python experiment/build_dataset.py --force       # lo regenera desde cero
+    python experiment/build_dataset.py                 # crea el conjunto
+    python experiment/build_dataset.py --extend        # etiquetas nuevas -> train
+    python experiment/build_dataset.py --replace-test  # jubila el test, pone uno nuevo
+    python experiment/build_dataset.py --force         # lo regenera desde cero
 """
 
 import argparse
@@ -59,19 +59,19 @@ from sqlalchemy import select
 from mailpilot.db import SessionLocal
 from mailpilot.models import ActionProposal, Email
 
-DESTINO = Path(__file__).resolve().parents[1] / "experiment" / "data" / "dataset.json"
+DATASET_PATH = Path(__file__).resolve().parents[1] / "experiment" / "data" / "dataset.json"
 
 # Proporción que se aparta para medir. 20 % de 450 son 90 correos: pocos, pero
 # la alternativa es apartar más y quedarse sin con qué entrenar.
-PROPORCION_TEST = 0.2
+TEST_RATIO = 0.2
 
 # Semilla fija. Sin ella la partición cambiaría en cada ejecución y el `test`
 # de hoy contendría correos que ayer estaban en `train`: el modelo habría visto
 # lo que se le pide predecir, y el acierto saldría inflado sin que se note.
-SEMILLA = 20260826
+SEED = 20260826
 
 
-def extraer(session) -> list[dict]:
+def extract_labels(session) -> list[dict]:
     """
     Las etiquetas utilizables, con el texto que las tiene que predecir.
 
@@ -80,7 +80,7 @@ def extraer(session) -> list[dict]:
     dejarlo enterrado dentro de una cadena obliga al vectorizador a
     redescubrirlo palabra a palabra.
     """
-    filas = session.execute(
+    rows = session.execute(
         select(ActionProposal, Email)
         .join(Email, Email.id == ActionProposal.email_id)
         .where(
@@ -90,31 +90,31 @@ def extraer(session) -> list[dict]:
         .order_by(ActionProposal.id)
     ).all()
 
-    conjunto = []
-    for propuesta, correo in filas:
-        remitente = correo.sender or ""
-        dominio = ""
-        if "@" in remitente:
-            dominio = remitente.split("@")[-1].strip().rstrip(">").lower()
+    dataset = []
+    for proposal, email in rows:
+        sender = email.sender or ""
+        domain = ""
+        if "@" in sender:
+            domain = sender.split("@")[-1].strip().rstrip(">").lower()
 
-        conjunto.append(
+        dataset.append(
             {
-                "email_id": correo.id,
-                "remitente": remitente,
-                "dominio": dominio,
-                "asunto": correo.subject or "",
-                "snippet": correo.snippet or "",
-                "categoria": propuesta.final_category.value,
+                "email_id": email.id,
+                "remitente": sender,
+                "dominio": domain,
+                "asunto": email.subject or "",
+                "snippet": email.snippet or "",
+                "categoria": proposal.final_category.value,
                 # Se guarda para poder demostrar después que ninguna etiqueta
                 # anclada se coló en el conjunto.
-                "a_ciegas": propuesta.decidido_a_ciegas,
+                "a_ciegas": proposal.decidido_a_ciegas,
             }
         )
 
-    return conjunto
+    return dataset
 
 
-def partir(conjunto: list[dict]) -> tuple[list[dict], list[dict]]:
+def split(dataset: list[dict]) -> tuple[list[dict], list[dict]]:
     """
     Parte en train/test ESTRATIFICADO: cada categoría se reparte por separado.
 
@@ -123,71 +123,71 @@ def partir(conjunto: list[dict]) -> tuple[list[dict], list[dict]]:
     `train`, y el modelo no la aprendería en absoluto. Estratificar garantiza
     que las dos mitades se parezcan al conjunto entero.
     """
-    azar = random.Random(SEMILLA)
-    por_categoria: dict[str, list[dict]] = defaultdict(list)
-    for fila in conjunto:
-        por_categoria[fila["categoria"]].append(fila)
+    rng = random.Random(SEED)
+    by_category: dict[str, list[dict]] = defaultdict(list)
+    for row in dataset:
+        by_category[row["categoria"]].append(row)
 
     train: list[dict] = []
     test: list[dict] = []
 
-    for categoria in sorted(por_categoria):
-        filas = por_categoria[categoria][:]
-        azar.shuffle(filas)
+    for category in sorted(by_category):
+        rows = by_category[category][:]
+        rng.shuffle(rows)
 
         # `round` y no `int`: truncando, una categoría de 15 ejemplos daría
         # 3 al test, y redondeando da 3 también, pero una de 14 daría 2 en vez
         # de 3. Con clases pequeñas cada ejemplo del test cuenta.
-        cuantos = round(len(filas) * PROPORCION_TEST)
+        count = round(len(rows) * TEST_RATIO)
         # Al menos uno en cada lado, siempre que haya de sobra: una categoría
         # sin representación en test es una categoría sobre la que no se puede
         # afirmar nada.
-        cuantos = max(1, min(cuantos, len(filas) - 1)) if len(filas) > 1 else 0
+        count = max(1, min(count, len(rows) - 1)) if len(rows) > 1 else 0
 
-        test.extend(filas[:cuantos])
-        train.extend(filas[cuantos:])
+        test.extend(rows[:count])
+        train.extend(rows[count:])
 
-    azar.shuffle(train)
-    azar.shuffle(test)
+    rng.shuffle(train)
+    rng.shuffle(test)
     return train, test
 
 
-def resumen(nombre: str, filas: list[dict]) -> None:
-    cuenta = Counter(f["categoria"] for f in filas)
-    print(f"\n  {nombre} ({len(filas)})")
-    for categoria, n in cuenta.most_common():
-        print(f"    {categoria:14} {n:3}")
+def print_summary(name: str, rows: list[dict]) -> None:
+    counts = Counter(f["categoria"] for f in rows)
+    print(f"\n  {name} ({len(rows)})")
+    for category, n in counts.most_common():
+        print(f"    {category:14} {n:3}")
 
 
-def leer_dataset() -> dict:
-    if not DESTINO.exists():
+def load_dataset() -> dict:
+    if not DATASET_PATH.exists():
         raise SystemExit("No hay conjunto todavía. Ejecuta el script sin argumentos.")
-    return json.loads(DESTINO.read_text(encoding="utf-8"))
+    return json.loads(DATASET_PATH.read_text(encoding="utf-8"))
 
 
-def guardar_dataset(datos: dict) -> None:
-    DESTINO.parent.mkdir(exist_ok=True)
-    DESTINO.write_text(
-        json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8"
+def save_dataset(data: dict) -> None:
+    DATASET_PATH.parent.mkdir(exist_ok=True)
+    DATASET_PATH.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
 
-def etiquetas_nuevas(datos: dict) -> list[dict]:
+def new_labels(data: dict) -> list[dict]:
     """
     Las etiquetas de la base que aún no están ni en `train` ni en `test`.
 
     Que se descarten también las de `test` es lo que impide que el modelo
     entrene con las respuestas del examen.
     """
-    ya_estan = {f["email_id"] for f in datos["train"] + datos["test"]}
+    existing_ids = {f["email_id"] for f in data["train"] + data["test"]}
     with SessionLocal() as session:
-        nuevas = [f for f in extraer(session) if f["email_id"] not in ya_estan]
+        new_rows = [f for f in extract_labels(session) if f["email_id"] not in existing_ids]
 
-    assert all(f["a_ciegas"] for f in nuevas), "se coló una etiqueta anclada"
-    return nuevas
+    assert all(f["a_ciegas"] for f in new_rows), "se coló una etiqueta anclada"
+    return new_rows
 
 
-def ampliar_solo_train() -> None:
+def extend_train() -> None:
     """
     Mete las etiquetas nuevas en `train` y NO TOCA `test`.
 
@@ -204,33 +204,33 @@ def ampliar_solo_train() -> None:
     Un correo que ya esté en `test` NUNCA pasa a `train`, aunque se hubiera
     reetiquetado. Eso sería enseñarle al modelo las respuestas del examen.
     """
-    datos = leer_dataset()
-    nuevas = etiquetas_nuevas(datos)
+    data = load_dataset()
+    new_rows = new_labels(data)
 
-    if not nuevas:
+    if not new_rows:
         print("No hay etiquetas nuevas desde la última vez.")
         return
 
-    antes = len(datos["train"])
-    datos["train"].extend(nuevas)
-    datos["total"] = len(datos["train"]) + len(datos["test"])
-    datos["ampliaciones"] = datos.get("ampliaciones", []) + [
-        {"añadidas": len(nuevas), "train_resultante": len(datos["train"])}
+    before = len(data["train"])
+    data["train"].extend(new_rows)
+    data["total"] = len(data["train"]) + len(data["test"])
+    data["ampliaciones"] = data.get("ampliaciones", []) + [
+        {"añadidas": len(new_rows), "train_resultante": len(data["train"])}
     ]
-    guardar_dataset(datos)
+    save_dataset(data)
 
-    print(f"train: {antes} -> {len(datos['train'])}  (+{len(nuevas)})")
-    print(f"test:  {len(datos['test'])}  SIN TOCAR")
-    resumen("train (ampliado)", datos["train"])
+    print(f"train: {before} -> {len(data['train'])}  (+{len(new_rows)})")
+    print(f"test:  {len(data['test'])}  SIN TOCAR")
+    print_summary("train (ampliado)", data["train"])
 
 
 # Cuántos correos hacen falta para que el test diga algo. Por debajo de esto el
 # margen de error se come cualquier diferencia que quieras detectar: con 50, un
 # 75 % viene con +-12 puntos. Se puede saltar con --force, a sabiendas.
-TEST_MINIMO = 50
+MIN_TEST_SIZE = 50
 
 
-def margen_de_error(n: int, acierto: float = 0.75) -> float:
+def margin_of_error(n: int, hit: float = 0.75) -> float:
     """
     Cuánto vale el número que va a salir, en puntos porcentuales (95 %).
 
@@ -239,10 +239,10 @@ def margen_de_error(n: int, acierto: float = 0.75) -> float:
     """
     if n <= 0:
         return 0.0
-    return 1.96 * math.sqrt(acierto * (1 - acierto) / n) * 100
+    return 1.96 * math.sqrt(hit * (1 - hit) / n) * 100
 
 
-def nuevo_test(forzar: bool = False) -> None:
+def replace_test(force: bool = False) -> None:
     """
     Jubila el `test` actual y lo sustituye por las etiquetas nuevas.
 
@@ -259,100 +259,100 @@ def nuevo_test(forzar: bool = False) -> None:
     único que se puede afirmar con el test nuevo es cómo van los modelos
     ENTRE SÍ, medidos hoy sobre los mismos correos.
 
-    Si ya pasaste `--ampliar`, esas etiquetas están en `train` y no volverán:
+    Si ya pasaste `--extend`, esas etiquetas están en `train` y no volverán:
     para reservarlas hay que llamar a esto ANTES de ampliar.
     """
-    datos = leer_dataset()
-    nuevas = etiquetas_nuevas(datos)
+    data = load_dataset()
+    new_rows = new_labels(data)
 
-    if not nuevas:
+    if not new_rows:
         print("No hay etiquetas nuevas. Etiqueta más antes de jubilar el test:")
         print("    python experiment/label.py --limit 100")
         return
 
-    if len(nuevas) < TEST_MINIMO and not forzar:
-        print(f"Solo hay {len(nuevas)} etiquetas nuevas, y el mínimo son {TEST_MINIMO}.")
-        print(f"Un test así mediría con +-{margen_de_error(len(nuevas)):.0f} puntos de")
+    if len(new_rows) < MIN_TEST_SIZE and not force:
+        print(f"Solo hay {len(new_rows)} etiquetas nuevas, y el mínimo son {MIN_TEST_SIZE}.")
+        print(f"Un test así mediría con +-{margin_of_error(len(new_rows)):.0f} puntos de")
         print("margen, que es tanto como no medir. Etiqueta más, o --force si sabes")
         print("lo que haces.")
         return
 
-    generacion = datos.get("generacion_test", 1) + 1
-    test_viejo = datos["test"]
-    train = datos["train"] + test_viejo
-    random.Random(SEMILLA + generacion).shuffle(train)
+    generation = data.get("generacion_test", 1) + 1
+    old_test = data["test"]
+    train = data["train"] + old_test
+    random.Random(SEED + generation).shuffle(train)
 
-    datos["train"] = train
-    datos["test"] = nuevas
-    datos["total"] = len(train) + len(nuevas)
-    datos["generacion_test"] = generacion
-    datos["tests_retirados"] = datos.get("tests_retirados", []) + [
-        {"generacion": generacion - 1, "n": len(test_viejo), "destino": "train"}
+    data["train"] = train
+    data["test"] = new_rows
+    data["total"] = len(train) + len(new_rows)
+    data["generacion_test"] = generation
+    data["tests_retirados"] = data.get("tests_retirados", []) + [
+        {"generacion": generation - 1, "n": len(old_test), "destino": "train"}
     ]
-    guardar_dataset(datos)
+    save_dataset(data)
 
-    print(f"Test generación {generacion - 1} JUBILADO ({len(test_viejo)} correos) -> train")
-    print(f"Test generación {generacion} EN PIE  ({len(nuevas)} correos, nunca vistos)")
+    print(f"Test generación {generation - 1} JUBILADO ({len(old_test)} correos) -> train")
+    print(f"Test generación {generation} EN PIE  ({len(new_rows)} correos, nunca vistos)")
     print(f"train: {len(train)}")
-    avisar_limites_del_test(train, nuevas)
+    warn_test_limits(train, new_rows)
 
 
-def avisar_limites_del_test(train: list[dict], test: list[dict]) -> None:
+def warn_test_limits(train: list[dict], test: list[dict]) -> None:
     """Dice qué NO se podrá afirmar con este test, antes de que nadie lo mida."""
-    print(f"\n  Margen de error del test nuevo: +-{margen_de_error(len(test)):.1f} puntos.")
+    print(f"\n  Margen de error del test nuevo: +-{margin_of_error(len(test)):.1f} puntos.")
     print("  Dos resultados que disten menos que eso son el mismo resultado.")
-    resumen("test nuevo", test)
+    print_summary("test nuevo", test)
 
-    por_categoria = Counter(f["categoria"] for f in test)
-    flojas = sorted(c for c, n in por_categoria.items() if n < 5)
-    faltan = sorted({f["categoria"] for f in train} - set(por_categoria))
-    if flojas:
+    by_category = Counter(f["categoria"] for f in test)
+    weak = sorted(c for c, n in by_category.items() if n < 5)
+    missing = sorted({f["categoria"] for f in train} - set(by_category))
+    if weak:
         print("\n  AVISO: con menos de 5 ejemplos no se puede afirmar nada de: "
-              f"{', '.join(flojas)}")
-    if faltan:
-        print(f"  AVISO: sin NINGÚN ejemplo en el test: {', '.join(faltan)}")
+              f"{', '.join(weak)}")
+    if missing:
+        print(f"  AVISO: sin NINGÚN ejemplo en el test: {', '.join(missing)}")
 
     print("\n  El número que salga NO es comparable con el del test anterior.")
     print("  Otro examen. Solo sirve para comparar modelos ENTRE SÍ, hoy.")
 
 
-def crear_desde_cero() -> None:
+def create_from_scratch() -> None:
     """Parte en train y test todas las etiquetas a ciegas que haya."""
     with SessionLocal() as session:
-        conjunto = extraer(session)
+        dataset = extract_labels(session)
 
-    if not conjunto:
+    if not dataset:
         print("No hay ninguna etiqueta decidida a ciegas. Nada que hacer.")
         return
 
-    train, test = partir(conjunto)
-    guardar_dataset(
+    train, test = split(dataset)
+    save_dataset(
         {
-            "semilla": SEMILLA,
-            "proporcion_test": PROPORCION_TEST,
+            "semilla": SEED,
+            "proporcion_test": TEST_RATIO,
             "solo_a_ciegas": True,
-            "total": len(conjunto),
+            "total": len(dataset),
             "train": train,
             "test": test,
         }
     )
 
-    print(f"Conjunto guardado en {DESTINO}")
-    print(f"Total: {len(conjunto)} etiquetas, todas decididas a ciegas.")
-    resumen("train", train)
-    resumen("test", test)
+    print(f"Conjunto guardado en {DATASET_PATH}")
+    print(f"Total: {len(dataset)} etiquetas, todas decididas a ciegas.")
+    print_summary("train", train)
+    print_summary("test", test)
     print("\n  A partir de aquí, el `test` NO se mira hasta el final.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--ampliar",
+        "--extend",
         action="store_true",
         help="añade las etiquetas nuevas SOLO a train, dejando el test intacto",
     )
     parser.add_argument(
-        "--nuevo-test",
+        "--replace-test",
         action="store_true",
         help="jubila el test actual (pasa a train) y lo sustituye por las etiquetas nuevas",
     )
@@ -363,23 +363,23 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.ampliar and args.nuevo_test:
+    if args.extend and args.replace_test:
         raise SystemExit(
-            "--ampliar y --nuevo-test se contradicen: uno manda las etiquetas nuevas\n"
+            "--extend y --replace-test se contradicen: uno manda las etiquetas nuevas\n"
             "a train y el otro las reserva para medir. Elige."
         )
 
-    if args.nuevo_test:
-        nuevo_test(forzar=args.force)
-    elif args.ampliar:
-        ampliar_solo_train()
-    elif DESTINO.exists() and not args.force:
-        print(f"Ya existe {DESTINO.relative_to(DESTINO.parents[2])}.")
+    if args.replace_test:
+        replace_test(force=args.force)
+    elif args.extend:
+        extend_train()
+    elif DATASET_PATH.exists() and not args.force:
+        print(f"Ya existe {DATASET_PATH.relative_to(DATASET_PATH.parents[2])}.")
         print("La partición está congelada a propósito: rehacerla movería correos")
         print("de `train` a `test` y las medidas anteriores dejarían de valer.")
         print("Si de verdad quieres rehacerla: --force")
     else:
-        crear_desde_cero()
+        create_from_scratch()
 
 
 if __name__ == "__main__":

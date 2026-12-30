@@ -23,7 +23,7 @@ def client(session):
     app.dependency_overrides.clear()
 
 
-ESCRITURA_PERMITIDA = {
+ALLOWED_WRITES = {
     ("POST", "/proposals/{proposal_id}/approve"),
     ("POST", "/proposals/{proposal_id}/modify"),
     ("POST", "/proposals/{proposal_id}/reject"),
@@ -65,16 +65,16 @@ def test_solo_escriben_los_endpoints_de_decision():
     decide. Si algún día aparece un POST /emails/{id}/trash que no pase por una
     propuesta aprobada, saltará por aquí.
     """
-    metodos_de_escritura = {"POST", "PUT", "PATCH", "DELETE"}
-    encontrados = set()
+    write_methods = {"POST", "PUT", "PATCH", "DELETE"}
+    found = set()
 
     for route in app.routes:
         if not hasattr(route, "methods"):
             continue
-        for metodo in route.methods & metodos_de_escritura:
-            encontrados.add((metodo, route.path))
+        for method in route.methods & write_methods:
+            found.add((method, route.path))
 
-    assert encontrados == ESCRITURA_PERMITIDA
+    assert found == ALLOWED_WRITES
 
 
 def test_ningun_endpoint_borra_nada():
@@ -106,23 +106,23 @@ def test_una_web_ajena_no_puede_escribir(client):
     daño está en el envío — bastaba un bucle para mandar la bandeja entera a
     la papelera sin un solo clic de la usuaria.
     """
-    respuesta = client.post(
+    response = client.post(
         "/actions/sync-trash",
         headers={"Origin": "https://sitio-malicioso.example"},
     )
 
-    assert respuesta.status_code == 403
+    assert response.status_code == 403
 
 
 def test_el_dashboard_si_puede_escribir(client):
     """El origen propio pasa: si no, la interfaz dejaría de funcionar."""
-    respuesta = client.post(
+    response = client.post(
         "/proposals/999999/approve",
         headers={"Origin": "http://testserver"},
     )
 
     # 404 porque la propuesta no existe, NO 403: la petición pasó el control.
-    assert respuesta.status_code == 404
+    assert response.status_code == 404
 
 
 def test_sin_navegador_detras_se_permite(client):
@@ -132,15 +132,15 @@ def test_sin_navegador_detras_se_permite(client):
     Ahí no hay sesión que robar —quien ejecuta un comando ya tiene la máquina—
     y bloquearlo rompería la ingestión y las herramientas manuales.
     """
-    respuesta = client.post("/proposals/999999/approve")
+    response = client.post("/proposals/999999/approve")
 
-    assert respuesta.status_code == 404
+    assert response.status_code == 404
 
 
 def test_leer_desde_fuera_sigue_permitido(client):
     """GET no cambia nada, así que no necesita esta protección."""
-    respuesta = client.get(
+    response = client.get(
         "/", headers={"Origin": "https://sitio-malicioso.example"}
     )
 
-    assert respuesta.status_code == 200
+    assert response.status_code == 200

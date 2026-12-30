@@ -390,7 +390,7 @@ class GmailAction(Base):
     perfectamente clasificados.
 
     La prueba de que hacía falta separarlos es concreta. Metiendo la papelera
-    en `ActionProposal`, `estadisticas()`
+    en `ActionProposal`, `decision_stats()`
     necesitaría un `WHERE proposed_action = 'categorize'` para no contar lo
     tirado. El ADR 002 dejó dicho que tener que tocarla era exactamente la
     señal de que los ejes se estaban mezclando. Con esta tabla no se toca.
@@ -445,7 +445,7 @@ class GmailAction(Base):
     # Cuántas veces se ha intentado. Solo sube con errores PASAJEROS (429 de
     # Gmail, 5xx, cortes de red): esos dejan la fila en `pending` para que se
     # reintente sola. El tope existe para que un correo que siempre falla no
-    # bloquee la cola eternamente; al llegar a MAX_INTENTOS pasa a `failed`.
+    # bloquee la cola eternamente; al llegar a MAX_ATTEMPTS pasa a `failed`.
     intentos: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0"), default=0
     )

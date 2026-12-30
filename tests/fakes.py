@@ -104,30 +104,30 @@ def make_raw_message(
 class FakeWritableMessages(FakeMessagesResource):
     """messages() con modify() y trash(), que son las dos únicas escrituras."""
 
-    def __init__(self, fallar_con: Exception | None = None, **kwargs):
+    def __init__(self, fail_with: Exception | None = None, **kwargs):
         super().__init__(**kwargs)
         self.modify_calls: list[dict] = []
         self.trash_calls: list[dict] = []
         # `untrash` es una capacidad NUEVA (recuperar de la papelera). El doble
         # sigue SIN tener send() ni delete(): esa ausencia es intencionada.
         self.untrash_calls: list[dict] = []
-        self.fallar_con = fallar_con
+        self.fail_with = fail_with
 
     def modify(self, **kwargs) -> _FakeRequest:
-        if self.fallar_con:
-            raise self.fallar_con
+        if self.fail_with:
+            raise self.fail_with
         self.modify_calls.append(kwargs)
         return _FakeRequest({"id": kwargs["id"]})
 
     def trash(self, **kwargs) -> _FakeRequest:
-        if self.fallar_con:
-            raise self.fallar_con
+        if self.fail_with:
+            raise self.fail_with
         self.trash_calls.append(kwargs)
         return _FakeRequest({"id": kwargs["id"], "labelIds": ["TRASH"]})
 
     def untrash(self, **kwargs) -> _FakeRequest:
-        if self.fallar_con:
-            raise self.fallar_con
+        if self.fail_with:
+            raise self.fail_with
         self.untrash_calls.append(kwargs)
         return _FakeRequest({"id": kwargs["id"], "labelIds": []})
 
@@ -136,25 +136,25 @@ class FakeLabels:
     """
     Imita service.users().labels().
 
-    `existentes` es {nombre: id}. create() añade a ese diccionario, así que el
+    `existing` es {nombre: id}. create() añade a ese diccionario, así que el
     doble se comporta como Gmail: crear dos veces la misma etiqueta se nota.
     """
 
-    def __init__(self, existentes: dict[str, str] | None = None):
-        self.existentes = dict(existentes or {})
+    def __init__(self, existing: dict[str, str] | None = None):
+        self.existing = dict(existing or {})
         self.create_calls: list[dict] = []
 
     def list(self, **kwargs) -> _FakeRequest:
         return _FakeRequest(
-            {"labels": [{"name": n, "id": i} for n, i in self.existentes.items()]}
+            {"labels": [{"name": n, "id": i} for n, i in self.existing.items()]}
         )
 
     def create(self, **kwargs) -> _FakeRequest:
         self.create_calls.append(kwargs)
-        nombre = kwargs["body"]["name"]
-        nuevo = f"Label_{len(self.existentes) + 1}"
-        self.existentes[nombre] = nuevo
-        return _FakeRequest({"id": nuevo, "name": nombre})
+        name = kwargs["body"]["name"]
+        new_email = f"Label_{len(self.existing) + 1}"
+        self.existing[name] = new_email
+        return _FakeRequest({"id": new_email, "name": name})
 
 
 class FakeWritableService:

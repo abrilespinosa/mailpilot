@@ -114,7 +114,7 @@ valores; la segunda mueve datos.
 sustituyendo a `Trabajo`. La etiqueta `Trabajo` que ya existe en la cuenta se
 queda huérfana; se borra a mano desde Gmail, MailPilot no borra etiquetas.
 
-**`NUESTRAS_ETIQUETAS` crece de 7 a 10.** Es la lista blanca de lo que se puede
+**`OUR_LABELS` crece de 7 a 10.** Es la lista blanca de lo que se puede
 quitar de un mensaje, así que crece una frontera de seguridad. Sigue derivada
 del enum, que es lo que impide que se cuele algo ajeno.
 

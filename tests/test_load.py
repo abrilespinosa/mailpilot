@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from mailpilot.api import app, get_session
-from mailpilot.auth import NecesitaReautenticacion
+from mailpilot.auth import ReauthenticationRequired
 from mailpilot.emails import upsert_emails
 from mailpilot.models import ActionProposal, Classification
 from tests.test_emails import make_email
@@ -34,17 +34,17 @@ def gmail(monkeypatch):
 
 
 def test_los_nuevos_quedan_por_clasificar_sin_que_opine_nadie(client, session, gmail):
-    assert client.post("/emails/load").json() == {"nuevos": 2}
+    assert client.post("/emails/load").json() == {"created": 2}
 
-    propuestas = session.scalars(select(ActionProposal)).all()
-    assert [p.category for p in propuestas] == [None, None]
+    proposals = session.scalars(select(ActionProposal)).all()
+    assert [p.category for p in proposals] == [None, None]
     assert session.scalars(select(Classification)).all() == []
 
 
 def test_cargar_dos_veces_no_duplica_nada(client, session, gmail):
     client.post("/emails/load")
 
-    assert client.post("/emails/load").json() == {"nuevos": 0}
+    assert client.post("/emails/load").json() == {"created": 0}
     assert len(session.scalars(select(ActionProposal)).all()) == 2
 
 
@@ -55,9 +55,9 @@ def test_los_correos_apartados_no_salen_a_la_lista(client, session, gmail):
     """
     upsert_emails(session, [make_email("a")])
 
-    assert client.post("/emails/load").json() == {"nuevos": 1}
-    propuesta = session.scalars(select(ActionProposal)).one()
-    assert propuesta.email.gmail_message_id == "b"
+    assert client.post("/emails/load").json() == {"created": 1}
+    proposal = session.scalars(select(ActionProposal)).one()
+    assert proposal.email.gmail_message_id == "b"
 
 
 def test_un_token_caducado_sale_como_503_con_instrucciones(client, monkeypatch):
@@ -68,15 +68,15 @@ def test_un_token_caducado_sale_como_503_con_instrucciones(client, monkeypatch):
     Y NO puede acabar en `flow.run_local_server()`, que se queda esperando un
     callback del navegador que a un servidor no le llega nunca.
     """
-    def caducado(*args, **kwargs):
-        raise NecesitaReautenticacion(
+    def expired(*args, **kwargs):
+        raise ReauthenticationRequired(
             "El token de Gmail ha caducado o no existe. Reautentica "
             "desde una terminal:  python scripts/connect_gmail.py"
         )
 
-    monkeypatch.setattr("mailpilot.api.get_service", caducado)
+    monkeypatch.setattr("mailpilot.api.get_service", expired)
 
-    respuesta = client.post("/emails/load")
+    response = client.post("/emails/load")
 
-    assert respuesta.status_code == 503
-    assert "scripts/connect_gmail.py" in respuesta.json()["detail"]
+    assert response.status_code == 503
+    assert "scripts/connect_gmail.py" in response.json()["detail"]

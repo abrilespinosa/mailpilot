@@ -5,7 +5,7 @@
 // Viaja con cada decisión para que quede registrado si la etiqueta se
 // puso viendo la propuesta del modelo o no. Sin este dato, un montón de
 // etiquetas mezcladas es indistinguible de un montón de etiquetas buenas.
-const CIEGO = document.body.dataset.ciego === "1";
+const BLIND = document.body.dataset.ciego === "1";
 
 // El dashboard NO tiene endpoints propios de escritura: habla con la misma API
 // JSON que usaría cualquier otro cliente. Si esta página desapareciera, las
@@ -20,76 +20,76 @@ const CIEGO = document.body.dataset.ciego === "1";
 // que te mande un correo con una etiqueta de imagen y un manejador onerror
 // ejecutaria codigo en esta pagina. Es el mismo motivo por el que la plantilla
 // nunca usa `|safe`, pero aqui no hay Jinja2 que lo haga por nosotros.
-async function verCorreoEntero(boton) {
-  const tarjeta = boton.closest(".propuesta");
-  const caja = tarjeta.querySelector(".cuerpo");
+async function toggleFullEmail(button) {
+  const card = button.closest(".propuesta");
+  const box = card.querySelector(".cuerpo");
 
-  if (caja.dataset.cargado) {
-    caja.hidden = !caja.hidden;
-    boton.textContent = caja.hidden ? "Leer entero" : "Ver menos";
+  if (box.dataset.cargado) {
+    box.hidden = !box.hidden;
+    button.textContent = box.hidden ? "Leer entero" : "Ver menos";
     return;
   }
 
-  boton.disabled = true;
-  boton.textContent = "Cargando…";
+  button.disabled = true;
+  button.textContent = "Cargando…";
   try {
-    const r = await fetch(`/emails/${tarjeta.dataset.emailId}/body`);
-    const cuerpo = await r.json();
-    if (!r.ok) throw new Error(cuerpo.detail || r.status);
+    const r = await fetch(`/emails/${card.dataset.emailId}/body`);
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.detail || r.status);
 
-    caja.textContent = cuerpo.texto || "(este correo no tiene cuerpo)";
-    caja.dataset.cargado = "1";
-    caja.hidden = false;
-    boton.textContent = "Ver menos";
+    box.textContent = body.text || "(este correo no tiene cuerpo)";
+    box.dataset.cargado = "1";
+    box.hidden = false;
+    button.textContent = "Ver menos";
   } catch (error) {
     // Un token caducado sale como 503 con el comando exacto. Enseñarlo aquí
     // evita el "no funciona" sin causa: el aviso dice qué hay que hacer.
-    caja.textContent = `No se pudo traer el correo: ${error.message}`;
-    caja.hidden = false;
-    boton.textContent = "Reintentar";
+    box.textContent = `No se pudo traer el correo: ${error.message}`;
+    box.hidden = false;
+    button.textContent = "Reintentar";
   } finally {
-    boton.disabled = false;
+    button.disabled = false;
   }
 }
 
-document.addEventListener("click", (evento) => {
-  if (evento.target.id === "ejecutar") return aplicarEnGmail(evento.target);
-  if (evento.target.id === "sincronizar") return sincronizar(evento.target);
-  if (evento.target.id === "siguientes") return siguientePagina();
-  if (evento.target.id === "ver-nuevos") return siguientePagina();
-  if (evento.target.id === "cargar") return cargarCorreos(evento.target);
+document.addEventListener("click", (event) => {
+  if (event.target.id === "ejecutar") return applyInGmail(event.target);
+  if (event.target.id === "sincronizar") return syncTrash(event.target);
+  if (event.target.id === "siguientes") return nextPage();
+  if (event.target.id === "ver-nuevos") return nextPage();
+  if (event.target.id === "cargar") return loadEmails(event.target);
 
-  const rescate = evento.target.closest("[data-recuperar]");
-  if (rescate) return recuperar(rescate);
+  const restoreButton = event.target.closest("[data-recuperar]");
+  if (restoreButton) return restoreEmail(restoreButton);
 
-  const vermas = evento.target.closest("[data-vermas]");
-  if (vermas) return verCorreoEntero(vermas);
+  const readMoreButton = event.target.closest("[data-vermas]");
+  if (readMoreButton) return toggleFullEmail(readMoreButton);
 
-  const boton = evento.target.closest(".chip, .descartar, .papelera");
-  if (!boton) return;
+  const button = event.target.closest(".chip, .descartar, .papelera");
+  if (!button) return;
 
-  const tarjeta = boton.closest(".propuesta");
-  if (tarjeta.dataset.ocupada) return;   // evita el doble clic nervioso
+  const card = button.closest(".propuesta");
+  if (card.dataset.ocupada) return;   // evita el doble clic nervioso
 
   // La papelera no decide la categoría ni quita la tarjeta de la lista: son
   // dos preguntas y las dos siguen abiertas.
-  if (boton.dataset.papelera) return pedirPapelera(tarjeta, boton);
+  if (button.dataset.papelera) return toggleTrash(card, button);
 
   // En "ya revisadas" todo clic es una rectificación: la propuesta ya se
   // decidió, así que approve/modify devolverían 409 a propósito.
-  if (tarjeta.dataset.rectificar) {
-    return rectificar(tarjeta, boton.dataset.rechazar ? null : boton.dataset.categoria);
+  if (card.dataset.rectificar) {
+    return rectify(card, button.dataset.rechazar ? null : button.dataset.categoria);
   }
 
-  if (boton.dataset.rechazar) return decidir(tarjeta, "reject");
+  if (button.dataset.rechazar) return decide(card, "reject");
   // Pulsar la categoría que ya proponía el modelo es aceptarla; pulsar otra
   // es corregirle. Un solo gesto para las dos cosas.
-  if (boton.dataset.propuesta) return decidir(tarjeta, "approve");
-  return decidir(tarjeta, "modify", boton.dataset.categoria);
+  if (button.dataset.propuesta) return decide(card, "approve");
+  return decide(card, "modify", button.dataset.categoria);
 });
 
-async function pedirPapelera(tarjeta, boton) {
-  const emailId = tarjeta.dataset.emailId;
+async function toggleTrash(card, button) {
+  const emailId = card.dataset.emailId;
 
   // EL BOTÓN ES UN INTERRUPTOR, no un gesto de ida.
   //
@@ -100,31 +100,31 @@ async function pedirPapelera(tarjeta, boton) {
   //
   // Cancelar es barato porque LA PAPELERA AÚN NO HA PASADO: es una fila
   // pendiente esperando a «Aplicar en Gmail». Se borra y Gmail ni se entera.
-  const cancelando = boton.classList.contains("pedida");
-  const ruta = cancelando ? `/emails/${emailId}/trash/cancel` : `/emails/${emailId}/trash`;
+  const cancelling = button.classList.contains("pedida");
+  const path = cancelling ? `/emails/${emailId}/trash/cancel` : `/emails/${emailId}/trash`;
 
   try {
-    const respuesta = await fetch(ruta, { method: "POST" });
-    if (!respuesta.ok) {
-      const queja = cancelando ? "No se pudo cancelar" : "No se pudo pedir";
-      return avisar(tarjeta, `${queja} (${respuesta.status}).`);
+    const response = await fetch(path, { method: "POST" });
+    if (!response.ok) {
+      const complaint = cancelling ? "No se pudo cancelar" : "No se pudo pedir";
+      return showNotice(card, `${complaint} (${response.status}).`);
     }
 
-    boton.classList.toggle("pedida", !cancelando);
-    boton.textContent = cancelando ? "Tirar" : "Deshacer";
+    button.classList.toggle("pedida", !cancelling);
+    button.textContent = cancelling ? "Tirar" : "Deshacer";
 
     // Igual que al categorizar: la tarjeta se queda, con los chips a mano.
     // "Lo tiro" no responde a "qué es esto", y son dos preguntas (ADR 002).
-    tarjeta.classList.toggle("tirada", !cancelando);
-    if (cancelando) {
-      delete tarjeta.dataset.tirada;
+    card.classList.toggle("tirada", !cancelling);
+    if (cancelling) {
+      delete card.dataset.tirada;
     } else {
-      tarjeta.dataset.tirada = "1";
+      card.dataset.tirada = "1";
     }
-    revisarPantalla();
-    actualizarContadores();
+    checkPageDone();
+    refreshCounters();
   } catch (error) {
-    avisar(tarjeta, "No hay conexión con el servidor.");
+    showNotice(card, "No hay conexión con el servidor.");
   }
 }
 
@@ -132,38 +132,38 @@ async function pedirPapelera(tarjeta, boton) {
 // Cargar correos nuevos de Gmail
 // ---------------------------------------------------------------------------
 
-async function cargarCorreos(boton) {
-  boton.disabled = true;
-  boton.textContent = "Cargando…";
-  const zona = document.getElementById("zona-carga");
-  zona.textContent = "Trayendo correos de Gmail. Puede tardar un poco.";
-  zona.hidden = false;
+async function loadEmails(button) {
+  button.disabled = true;
+  button.textContent = "Cargando…";
+  const area = document.getElementById("zona-carga");
+  area.textContent = "Trayendo correos de Gmail. Puede tardar un poco.";
+  area.hidden = false;
 
   try {
-    const respuesta = await fetch("/emails/load", { method: "POST" });
-    const cuerpo = await respuesta.json().catch(() => ({}));
+    const response = await fetch("/emails/load", { method: "POST" });
+    const body = await response.json().catch(() => ({}));
 
-    if (!respuesta.ok) {
+    if (!response.ok) {
       // El 503 del token caducado llega aquí. Se enseña tal cual porque el
       // servidor manda el comando exacto que hay que ejecutar, y esconderlo
       // detrás de un "algo ha fallado" obligaría a ir a mirar los logs.
-      zona.textContent = cuerpo.detail || "No se han podido cargar.";
-    } else if (cuerpo.nuevos === 0) {
-      zona.textContent = "No hay correos nuevos.";
+      area.textContent = body.detail || "No se han podido cargar.";
+    } else if (body.created === 0) {
+      area.textContent = "No hay correos nuevos.";
     } else {
-      zona.textContent = `Correos nuevos: ${cuerpo.nuevos}.`;
+      area.textContent = `Correos nuevos: ${body.created}.`;
       // Verlos es un botón y no una recarga automática: la página se llevaría
       // por delante tarjetas que quizá estabas corrigiendo.
-      boton.id = "ver-nuevos";
-      boton.textContent = "Ver los nuevos";
-      boton.disabled = false;
+      button.id = "ver-nuevos";
+      button.textContent = "Ver los nuevos";
+      button.disabled = false;
       return;
     }
   } catch (error) {
-    zona.textContent = "No hay conexión con el servidor.";
+    area.textContent = "No hay conexión con el servidor.";
   }
-  boton.disabled = false;
-  boton.textContent = "Cargar correos";
+  button.disabled = false;
+  button.textContent = "Cargar correos";
 }
 
 // Pasa al siguiente lote y DEJA LA PÁGINA ARRIBA.
@@ -177,7 +177,7 @@ async function cargarCorreos(boton) {
 // esta entrada del historial. Aquí siempre es lo correcto: tras recargar, la
 // lista es otra —los ya decididos salen de la consulta de pendientes—, así que
 // conservar el scroll de la lista anterior no significa nada.
-function siguientePagina() {
+function nextPage() {
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   window.scrollTo(0, 0);
   location.reload();
@@ -189,48 +189,48 @@ function siguientePagina() {
 // Y esto NO recarga solo a propósito: la versión que recargaba sola se llevaba
 // de delante tarjetas que aún se podían corregir, que es peor que un clic de
 // más.
-function revisarPantalla() {
-  const boton = document.getElementById("siguientes");
-  if (!boton) return;
-  const queda = document.querySelector(
+function checkPageDone() {
+  const button = document.getElementById("siguientes");
+  if (!button) return;
+  const unresolved = document.querySelector(
     ".propuesta:not([data-tirada]):not([data-decidida])"
   );
-  boton.hidden = queda !== null;
+  button.hidden = unresolved !== null;
 }
 
-async function recuperar(boton) {
-  boton.disabled = true;
+async function restoreEmail(button) {
+  button.disabled = true;
   try {
-    const respuesta = await fetch(`/emails/${boton.dataset.emailId}/restore`,
+    const response = await fetch(`/emails/${button.dataset.emailId}/restore`,
                                   { method: "POST" });
-    if (!respuesta.ok) throw new Error(respuesta.status);
+    if (!response.ok) throw new Error(response.status);
     // No desaparece de la lista: sigue en la papelera hasta que se aplique.
-    boton.classList.add("pedida");
-    boton.textContent = "Se recuperará al aplicar";
-    actualizarContadores();
+    button.classList.add("pedida");
+    button.textContent = "Se recuperará al aplicar";
+    refreshCounters();
   } catch (error) {
-    boton.disabled = false;
-    boton.textContent = "No se pudo. Reintentar";
+    button.disabled = false;
+    button.textContent = "No se pudo. Reintentar";
   }
 }
 
-async function sincronizar(boton) {
-  boton.disabled = true;
-  boton.textContent = "Preguntando a Gmail…";
+async function syncTrash(button) {
+  button.disabled = true;
+  button.textContent = "Preguntando a Gmail…";
   try {
     const r = await (await fetch("/actions/sync-trash", { method: "POST" })).json();
-    boton.textContent = `${r.marcados} nuevos, ${r.rescatados} rescatados`;
+    button.textContent = `${r.marked} nuevos, ${r.restored} rescatados`;
     setTimeout(() => location.reload(), 1100);
   } catch (error) {
-    boton.disabled = false;
-    boton.textContent = "No se pudo. Reintentar";
+    button.disabled = false;
+    button.textContent = "No se pudo. Reintentar";
   }
 }
 
-async function aplicarEnGmail(boton) {
-  boton.disabled = true;
-  boton.dataset.aplicando = "1";   // actualizarContadores no lo toca mientras
-  let hechas = 0, fallos = 0;
+async function applyInGmail(button) {
+  button.disabled = true;
+  button.dataset.aplicando = "1";   // refreshCounters no lo toca mientras
+  let done = 0, failures = 0;
 
   // Se ejecuta por tandas EN BUCLE, no de una vez. Cada acción es una llamada
   // de red a Gmail: mandar doscientas en una sola petición la haría tardar
@@ -238,103 +238,103 @@ async function aplicarEnGmail(boton) {
   // trocear deja el estado consistente aunque se corte a la mitad.
   // Espera creciente cuando Gmail pide calma. Empieza en 2 s y dobla: si el
   // límite de ritmo sigue puesto, insistir cada segundo solo lo alarga.
-  let espera = 2000;
+  let delay = 2000;
 
   try {
     while (true) {
-      const respuesta = await fetch("/actions/execute", { method: "POST" });
+      const response = await fetch("/actions/execute", { method: "POST" });
 
       // 503 = el token de Gmail caducó. No es un fallo pasajero: hasta que no
       // reautentiques desde una terminal no hay nada que hacer, así que se
       // para y se dice qué hacer en vez de reintentar en bucle.
-      if (respuesta.status === 503) {
-        const { detail } = await respuesta.json();
-        boton.textContent = detail || "Reautentica: python scripts/connect_gmail.py";
+      if (response.status === 503) {
+        const { detail } = await response.json();
+        button.textContent = detail || "Reautentica: python scripts/connect_gmail.py";
         return;
       }
 
-      const r = await respuesta.json();
-      hechas += r.ejecutadas;
-      fallos += r.fallidas;
-      boton.textContent = `Aplicando… ${hechas}`;
+      const r = await response.json();
+      done += r.executed;
+      failures += r.failed;
+      button.textContent = `Aplicando… ${done}`;
 
-      if (r.frenado) {
-        boton.textContent = `${hechas} aplicadas · Gmail pide esperar…`;
-        await new Promise((listo) => setTimeout(listo, espera));
-        espera = Math.min(espera * 2, 30000);
+      if (r.throttled) {
+        button.textContent = `${done} aplicadas · Gmail pide esperar…`;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, 30000);
         continue;
       }
 
-      espera = 2000;   // una tanda limpia reinicia la espera
-      if (r.pendientes === 0 || (r.ejecutadas === 0 && r.fallidas === 0)) break;
+      delay = 2000;   // una tanda limpia reinicia la espera
+      if (r.pending === 0 || (r.executed === 0 && r.failed === 0)) break;
     }
-    boton.textContent = `${hechas} aplicadas` + (fallos ? `, ${fallos} fallaron` : "");
+    button.textContent = `${done} aplicadas` + (failures ? `, ${failures} fallaron` : "");
     setTimeout(() => location.reload(), 1200);
   } catch (error) {
-    boton.disabled = false;
-    delete boton.dataset.aplicando;
-    boton.textContent = `Se cortó en ${hechas}. Reintentar`;
+    button.disabled = false;
+    delete button.dataset.aplicando;
+    button.textContent = `Se cortó en ${done}. Reintentar`;
   }
 }
 
-async function rectificar(tarjeta, categoria) {
-  tarjeta.dataset.ocupada = "1";
+async function rectify(card, category) {
+  card.dataset.ocupada = "1";
 
   try {
-    const respuesta = await fetch(`/proposals/${tarjeta.dataset.id}/rectify`, {
+    const response = await fetch(`/proposals/${card.dataset.id}/rectify`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category: categoria }),
+      body: JSON.stringify({ category: category }),
     });
 
-    if (respuesta.ok) {
+    if (response.ok) {
       // La tarjeta NO se quita: aquí no estás vaciando una bandeja, estás
       // repasando. Se actualiza en el sitio para no perder dónde ibas.
-      pintarElegida(tarjeta, await respuesta.json());
-      actualizarContadores();
+      showChoice(card, await response.json());
+      refreshCounters();
       // En pendientes, corregir también te devuelve a lo que queda por hacer.
-      if (tarjeta.dataset.decidida) abrirSiguiente(tarjeta);
+      if (card.dataset.decidida) openNext(card);
     } else {
-      avisar(tarjeta, `No se pudo guardar (error ${respuesta.status}).`);
+      showNotice(card, `No se pudo guardar (error ${response.status}).`);
     }
   } catch (error) {
-    avisar(tarjeta, "No hay conexión con el servidor. ¿Sigue vivo uvicorn?");
+    showNotice(card, "No hay conexión con el servidor. ¿Sigue vivo uvicorn?");
   }
 
-  delete tarjeta.dataset.ocupada;
+  delete card.dataset.ocupada;
 }
 
-function pintarElegida(tarjeta, propuesta) {
-  tarjeta.querySelectorAll(".chip").forEach((chip) => {
-    const elegido = chip.dataset.categoria === propuesta.final_category;
-    chip.classList.toggle("propuesta-actual", elegido);
-    chip.setAttribute("aria-pressed", elegido);
+function showChoice(card, proposal) {
+  card.querySelectorAll(".chip").forEach((chip) => {
+    const chosen = chip.dataset.categoria === proposal.final_category;
+    chip.classList.toggle("propuesta-actual", chosen);
+    chip.setAttribute("aria-pressed", chosen);
   });
 
   // La fila plegada enseña la decisión donde antes estaba la fecha.
-  const etiqueta = tarjeta.querySelector(".etiqueta");
-  etiqueta.textContent = nombreDe(tarjeta, propuesta.final_category) || "Descartado";
-  etiqueta.classList.add("puesta");
+  const label = card.querySelector(".etiqueta");
+  label.textContent = categoryName(card, proposal.final_category) || "Descartado";
+  label.classList.add("puesta");
 
-  const veredicto = tarjeta.querySelector(".veredicto");
-  if (veredicto) {
-    const modelo = nombreDe(tarjeta, propuesta.category)?.toLowerCase();
-    const tuya = nombreDe(tarjeta, propuesta.final_category)?.toLowerCase();
-    veredicto.textContent = !modelo
+  const verdict = card.querySelector(".veredicto");
+  if (verdict) {
+    const modelChoice = categoryName(card, proposal.category)?.toLowerCase();
+    const yourChoice = categoryName(card, proposal.final_category)?.toLowerCase();
+    verdict.textContent = !modelChoice
       ? "Decidido por ti: el modelo no opinó."
-      : !tuya
-      ? `Descartada. El modelo proponía ${modelo}.`
-      : modelo === tuya
-      ? `Le diste la razón: ${tuya}.`
-      : `El modelo dijo ${modelo}, tú elegiste ${tuya}.`;
-    veredicto.classList.toggle("corregida", Boolean(tuya) && modelo !== tuya);
+      : !yourChoice
+      ? `Descartada. El modelo proponía ${modelChoice}.`
+      : modelChoice === yourChoice
+      ? `Le diste la razón: ${yourChoice}.`
+      : `El modelo dijo ${modelChoice}, tú elegiste ${yourChoice}.`;
+    verdict.classList.toggle("corregida", Boolean(yourChoice) && modelChoice !== yourChoice);
   }
 
-  let ok = tarjeta.querySelector(".guardado");
+  let ok = card.querySelector(".guardado");
   if (!ok) {
     ok = document.createElement("p");
     ok.className = "guardado";
-    tarjeta.querySelector(".cuerpo-tarjeta").append(ok);
+    card.querySelector(".cuerpo-tarjeta").append(ok);
   }
   ok.textContent = "Cambio guardado.";
 }
@@ -342,9 +342,9 @@ function pintarElegida(tarjeta, propuesta) {
 // El nombre visible de una categoría ("tramites" se enseña como "Trámites").
 // Se lee del propio botón, que ya lo pintó el servidor: así la lista de
 // nombres vive en un solo sitio, en Python.
-function nombreDe(tarjeta, categoria) {
-  if (!categoria) return null;
-  return tarjeta.querySelector(`[data-categoria="${categoria}"]`).textContent.trim();
+function categoryName(card, category) {
+  if (!category) return null;
+  return card.querySelector(`[data-categoria="${category}"]`).textContent.trim();
 }
 
 // Despliega el siguiente correo sin resolver. El navegador pliega solo el
@@ -353,22 +353,22 @@ function nombreDe(tarjeta, categoria) {
 //
 // Primero busca hacia abajo y, si no queda ninguno, vuelve al principio por
 // los que te hubieras saltado.
-function abrirSiguiente(tarjeta) {
-  const todas = [...document.querySelectorAll(".propuesta")];
-  const aqui = todas.indexOf(tarjeta);
-  const enOrden = [...todas.slice(aqui + 1), ...todas.slice(0, aqui)];
-  const siguiente = enOrden.find((t) => !t.dataset.decidida && !t.dataset.tirada);
+function openNext(card) {
+  const cards = [...document.querySelectorAll(".propuesta")];
+  const position = cards.indexOf(card);
+  const inOrder = [...cards.slice(position + 1), ...cards.slice(0, position)];
+  const next = inOrder.find((t) => !t.dataset.decidida && !t.dataset.tirada);
 
-  const detalle = tarjeta.querySelector("details");
-  if (!siguiente) {
-    detalle.open = false;
+  const details = card.querySelector("details");
+  if (!next) {
+    details.open = false;
     return;
   }
-  siguiente.querySelector("details").open = true;
-  detalle.open = false;   // por si el navegador no entiende `name`
+  next.querySelector("details").open = true;
+  details.open = false;   // por si el navegador no entiende `name`
   // El foco va detrás, para quien se mueve por la página con el teclado.
-  siguiente.querySelector("summary").focus({ preventScroll: true });
-  siguiente.scrollIntoView({ block: "nearest" });
+  next.querySelector("summary").focus({ preventScroll: true });
+  next.scrollIntoView({ block: "nearest" });
 }
 
 // Pone al día "Quedan N correos" y la barra de abajo tras cada decisión.
@@ -376,39 +376,39 @@ function abrirSiguiente(tarjeta) {
 // No se suma ni se resta aquí: las reglas de qué acción genera cada gesto
 // viven en Python, y repetirlas en el navegador acabaría en dos números
 // distintos. Se vuelve a pedir la página y se copian esos dos textos.
-async function actualizarContadores() {
-  const boton = document.getElementById("ejecutar");
-  if (boton.dataset.aplicando) return;
+async function refreshCounters() {
+  const button = document.getElementById("ejecutar");
+  if (button.dataset.aplicando) return;
   try {
     const html = await (await fetch(location.href)).text();
-    const nueva = new DOMParser().parseFromString(html, "text/html");
+    const freshPage = new DOMParser().parseFromString(html, "text/html");
     for (const id of ["titulo", "espera"]) {
       document.getElementById(id).replaceChildren(
-        ...nueva.getElementById(id).childNodes);
+        ...freshPage.getElementById(id).childNodes);
     }
-    if (!boton.dataset.aplicando) {
-      boton.disabled = nueva.getElementById("ejecutar").disabled;
+    if (!button.dataset.aplicando) {
+      button.disabled = freshPage.getElementById("ejecutar").disabled;
     }
   } catch (error) { /* sin conexión: ya avisa la acción que lo ha pedido */ }
 }
 
-async function decidir(tarjeta, accion, categoria) {
-  tarjeta.dataset.ocupada = "1";
+async function decide(card, action, category) {
+  card.dataset.ocupada = "1";
 
   try {
-    const respuesta = await fetch(`/proposals/${tarjeta.dataset.id}/${accion}`, {
+    const response = await fetch(`/proposals/${card.dataset.id}/${action}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // `ciego` lo pinta el servidor al renderizar, así que es el modo real
       // en el que se está mirando esta página. Va en las DOS acciones: aprobar
       // también es una etiqueta, y también hay que saber si estaba anclada.
       body: JSON.stringify({
-        category: categoria ?? null,
-        decidido_a_ciegas: CIEGO,
+        category: category ?? null,
+        decidido_a_ciegas: BLIND,
       }),
     });
 
-    if (respuesta.ok) {
+    if (response.ok) {
       // LA TARJETA NO SE QUITA.
       //
       // Antes sí, y se llevaba dentro el botón de papelera: categorizar hacía
@@ -418,35 +418,35 @@ async function decidir(tarjeta, accion, categoria) {
       // Ahora se marca y se queda. A partir de aquí la propuesta ya está
       // decidida, así que los siguientes clics en un chip son rectificaciones:
       // approve y modify devolverían 409 a propósito.
-      pintarElegida(tarjeta, await respuesta.json());
-      tarjeta.classList.add("decidida");
-      tarjeta.dataset.decidida = "1";
-      tarjeta.dataset.rectificar = "1";
-      delete tarjeta.dataset.ocupada;
-      revisarPantalla();
-      actualizarContadores();
-      return abrirSiguiente(tarjeta);
+      showChoice(card, await response.json());
+      card.classList.add("decidida");
+      card.dataset.decidida = "1";
+      card.dataset.rectificar = "1";
+      delete card.dataset.ocupada;
+      checkPageDone();
+      refreshCounters();
+      return openNext(card);
     }
 
     // 409 = alguien decidió esta misma propuesta en otra pestaña. El servidor
     // se niega a sobrescribir en silencio, así que aquí solo hay que contarlo.
-    avisar(tarjeta, respuesta.status === 409
+    showNotice(card, response.status === 409
       ? "Ya la habías decidido en otra pestaña. Recarga para verla actualizada."
-      : `No se pudo guardar (error ${respuesta.status}).`);
+      : `No se pudo guardar (error ${response.status}).`);
   } catch (error) {
-    avisar(tarjeta, "No hay conexión con el servidor. ¿Sigue vivo uvicorn?");
+    showNotice(card, "No hay conexión con el servidor. ¿Sigue vivo uvicorn?");
   }
 
-  delete tarjeta.dataset.ocupada;
+  delete card.dataset.ocupada;
 }
 
-function avisar(tarjeta, mensaje) {
-  let aviso = tarjeta.querySelector(".aviso");
-  if (!aviso) {
-    aviso = document.createElement("p");
-    aviso.className = "aviso";
-    tarjeta.querySelector(".cuerpo-tarjeta").append(aviso);
+function showNotice(card, message) {
+  let notice = card.querySelector(".aviso");
+  if (!notice) {
+    notice = document.createElement("p");
+    notice.className = "aviso";
+    card.querySelector(".cuerpo-tarjeta").append(notice);
   }
-  tarjeta.querySelector("details").open = true;   // plegada no se leería
-  aviso.textContent = mensaje;   // textContent, no innerHTML: ver nota de arriba
+  card.querySelector("details").open = true;   // plegada no se leería
+  notice.textContent = message;   // textContent, no innerHTML: ver nota de arriba
 }

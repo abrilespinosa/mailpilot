@@ -18,7 +18,7 @@ pytestmark = pytest.mark.db
 
 
 def make_email(message_id: str = "m1", **overrides) -> EmailData:
-    campos = {
+    fields = {
         "gmail_message_id": message_id,
         "gmail_thread_id": "t1",
         "subject": "Asunto original",
@@ -27,11 +27,11 @@ def make_email(message_id: str = "m1", **overrides) -> EmailData:
         "received_at": datetime(2026, 8, 13, 10, 0, tzinfo=timezone.utc),
         "raw_labels": ["INBOX", "UNREAD"],
     }
-    campos.update(overrides)
-    return EmailData(**campos)
+    fields.update(overrides)
+    return EmailData(**fields)
 
 
-def contar_emails(session) -> int:
+def count_emails(session) -> int:
     return session.execute(select(func.count()).select_from(Email)).scalar_one()
 
 
@@ -41,10 +41,10 @@ def contar_emails(session) -> int:
 
 
 def test_inserta_correos_nuevos(session):
-    nuevos, actualizados = upsert_emails(session, [make_email("a"), make_email("b")])
+    new, updated = upsert_emails(session, [make_email("a"), make_email("b")])
 
-    assert (nuevos, actualizados) == (2, 0)
-    assert contar_emails(session) == 2
+    assert (new, updated) == (2, 0)
+    assert count_emails(session) == 2
 
 
 def test_reingerir_no_duplica(session):
@@ -57,26 +57,26 @@ def test_reingerir_no_duplica(session):
     emails = [make_email("a"), make_email("b")]
 
     upsert_emails(session, emails)
-    nuevos, actualizados = upsert_emails(session, emails)
+    new, updated = upsert_emails(session, emails)
 
-    assert (nuevos, actualizados) == (0, 2)
-    assert contar_emails(session) == 2
+    assert (new, updated) == (0, 2)
+    assert count_emails(session) == 2
 
 
 def test_mezcla_de_nuevos_y_repetidos(session):
     upsert_emails(session, [make_email("a")])
 
-    nuevos, actualizados = upsert_emails(
+    new, updated = upsert_emails(
         session, [make_email("a"), make_email("b"), make_email("c")]
     )
 
-    assert (nuevos, actualizados) == (2, 1)
-    assert contar_emails(session) == 3
+    assert (new, updated) == (2, 1)
+    assert count_emails(session) == 3
 
 
 def test_lista_vacia_no_hace_nada(session):
     assert upsert_emails(session, []) == (0, 0)
-    assert contar_emails(session) == 0
+    assert count_emails(session) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -89,8 +89,8 @@ def test_actualiza_las_labels(session):
     upsert_emails(session, [make_email("a", raw_labels=["INBOX", "UNREAD"])])
     upsert_emails(session, [make_email("a", raw_labels=["INBOX"])])
 
-    guardado = session.execute(select(Email)).scalar_one()
-    assert guardado.raw_labels == ["INBOX"]
+    saved = session.execute(select(Email)).scalar_one()
+    assert saved.raw_labels == ["INBOX"]
 
 
 def test_no_toca_el_asunto_ni_el_remitente(session):
@@ -102,16 +102,16 @@ def test_no_toca_el_asunto_ni_el_remitente(session):
     upsert_emails(session, [make_email("a", subject="Asunto original")])
     upsert_emails(session, [make_email("a", subject="ASUNTO MANIPULADO")])
 
-    guardado = session.execute(select(Email)).scalar_one()
-    assert guardado.subject == "Asunto original"
+    saved = session.execute(select(Email)).scalar_one()
+    assert saved.subject == "Asunto original"
 
 
 def test_conserva_la_zona_horaria(session):
     upsert_emails(session, [make_email("a")])
 
-    guardado = session.execute(select(Email)).scalar_one()
-    assert guardado.received_at.tzinfo is not None
-    assert guardado.received_at == datetime(2026, 8, 13, 10, 0, tzinfo=timezone.utc)
+    saved = session.execute(select(Email)).scalar_one()
+    assert saved.received_at.tzinfo is not None
+    assert saved.received_at == datetime(2026, 8, 13, 10, 0, tzinfo=timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -123,11 +123,11 @@ def test_registra_cada_ingestion_en_el_audit_log(session):
     upsert_emails(session, [make_email("a")])
     upsert_emails(session, [make_email("a"), make_email("b")])
 
-    registros = session.execute(select(AuditLog).order_by(AuditLog.id)).scalars().all()
+    log_entries = session.execute(select(AuditLog).order_by(AuditLog.id)).scalars().all()
 
-    assert len(registros) == 2
-    assert registros[0].detail == {"requested": 1, "inserted": 1, "updated": 0}
-    assert registros[1].detail == {"requested": 2, "inserted": 1, "updated": 1}
+    assert len(log_entries) == 2
+    assert log_entries[0].detail == {"requested": 1, "inserted": 1, "updated": 0}
+    assert log_entries[1].detail == {"requested": 2, "inserted": 1, "updated": 1}
 
 
 # ---------------------------------------------------------------------------
@@ -165,7 +165,7 @@ def test_postgres_acepta_las_diez_categorias(session):
     upsert_emails(session, [make_email("a")])
     email_id = session.execute(select(Email.id)).scalar_one()
 
-    for categoria in (
+    for category in (
         "personal",
         "empleo",
         "compras",
@@ -178,7 +178,7 @@ def test_postgres_acepta_las_diez_categorias(session):
             text(
                 "INSERT INTO classifications "
                 "(email_id, category, confidence, model_used) "
-                f"VALUES (:email_id, '{categoria}', 0.9, 'test')"
+                f"VALUES (:email_id, '{category}', 0.9, 'test')"
             ),
             {"email_id": email_id},
         )

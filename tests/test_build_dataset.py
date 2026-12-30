@@ -17,7 +17,7 @@ Los tres fallos se descubrirían semanas después, al no cuadrar un número, y
 para entonces no habría manera de saber cuál de los experimentos guardados está
 contaminado. Por eso se prueban aquí y no a ojo.
 
-No tocan PostgreSQL: `extraer` se sustituye por un doble. Lo que se prueba es
+No tocan PostgreSQL: `extract_labels` se sustituye por un doble. Lo que se prueba es
 el reparto, no la consulta.
 """
 
@@ -25,7 +25,7 @@ import json
 
 import pytest
 
-import experiment.build_dataset as cd
+import experiment.build_dataset as bd
 
 
 # ---------------------------------------------------------------------------
@@ -33,20 +33,20 @@ import experiment.build_dataset as cd
 # ---------------------------------------------------------------------------
 
 
-def fila(email_id: int, categoria: str = "avisos", a_ciegas: bool = True) -> dict:
-    """Una etiqueta con la forma que devuelve `extraer`, sin base de datos."""
+def row(email_id: int, category: str = "avisos", blind: bool = True) -> dict:
+    """Una etiqueta con la forma que devuelve `extract_labels`, sin base de datos."""
     return {
         "email_id": email_id,
         "remitente": f"quien{email_id}@ejemplo.com",
         "dominio": "ejemplo.com",
         "asunto": f"asunto {email_id}",
         "snippet": "",
-        "categoria": categoria,
-        "a_ciegas": a_ciegas,
+        "categoria": category,
+        "a_ciegas": blind,
     }
 
 
-class SesionFalsa:
+class FakeSession:
     """Doble de SessionLocal: no conecta a nada, solo hace de gestor de contexto."""
 
     def __call__(self):
@@ -60,23 +60,23 @@ class SesionFalsa:
 
 
 @pytest.fixture
-def conjunto(tmp_path, monkeypatch):
+def dataset(tmp_path, monkeypatch):
     """
     Redirige el script a un dataset.json de usar y tirar.
 
     Sin esto los tests escribirían sobre `experiment/data/dataset.json`, que es
     justo el archivo cuya integridad se está probando.
     """
-    destino = tmp_path / "dataset.json"
-    monkeypatch.setattr(cd, "DESTINO", destino)
-    monkeypatch.setattr(cd, "SessionLocal", SesionFalsa())
+    path = tmp_path / "dataset.json"
+    monkeypatch.setattr(bd, "DATASET_PATH", path)
+    monkeypatch.setattr(bd, "SessionLocal", FakeSession())
 
-    def escribir(train: list[dict], test: list[dict], **extra) -> None:
-        destino.write_text(
+    def write(train: list[dict], test: list[dict], **extra) -> None:
+        path.write_text(
             json.dumps(
                 {
-                    "semilla": cd.SEMILLA,
-                    "proporcion_test": cd.PROPORCION_TEST,
+                    "semilla": bd.SEED,
+                    "proporcion_test": bd.TEST_RATIO,
                     "solo_a_ciegas": True,
                     "total": len(train) + len(test),
                     "train": train,
@@ -88,24 +88,24 @@ def conjunto(tmp_path, monkeypatch):
             encoding="utf-8",
         )
 
-    def leer() -> dict:
-        return json.loads(destino.read_text(encoding="utf-8"))
+    def read() -> dict:
+        return json.loads(path.read_text(encoding="utf-8"))
 
-    escribir.leer = leer
-    escribir.ruta = destino
-    return escribir
+    write.read = read
+    write.path = path
+    return write
 
 
-def con_etiquetas_en_la_base(monkeypatch, filas: list[dict]) -> None:
-    monkeypatch.setattr(cd, "extraer", lambda _session: filas)
+def with_labels_in_db(monkeypatch, rows: list[dict]) -> None:
+    monkeypatch.setattr(bd, "extract_labels", lambda _session: rows)
 
 
 # ---------------------------------------------------------------------------
-# --nuevo-test: jubilar el examen gastado
+# --replace-test: jubilar el examen gastado
 # ---------------------------------------------------------------------------
 
 
-def test_el_test_jubilado_pasa_entero_a_train(conjunto, monkeypatch):
+def test_el_test_jubilado_pasa_entero_a_train(dataset, monkeypatch):
     """
     Ni una etiqueta se pierde al jubilar.
 
@@ -113,180 +113,180 @@ def test_el_test_jubilado_pasa_entero_a_train(conjunto, monkeypatch):
     siguen siendo correctas y humanas. Tirarlas sería tirar trabajo
     irrepetible.
     """
-    viejas_train = [fila(i) for i in range(1, 11)]
-    viejas_test = [fila(i) for i in range(100, 105)]
-    nuevas = [fila(i) for i in range(200, 260)]
-    conjunto(viejas_train, viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, viejas_train + viejas_test + nuevas)
+    old_train_rows = [row(i) for i in range(1, 11)]
+    old_test_rows = [row(i) for i in range(100, 105)]
+    new_rows = [row(i) for i in range(200, 260)]
+    dataset(old_train_rows, old_test_rows)
+    with_labels_in_db(monkeypatch, old_train_rows + old_test_rows + new_rows)
 
-    cd.nuevo_test()
+    bd.replace_test()
 
-    datos = conjunto.leer()
-    en_train = {f["email_id"] for f in datos["train"]}
-    assert {f["email_id"] for f in viejas_test} <= en_train
-    assert {f["email_id"] for f in viejas_train} <= en_train
-    assert len(datos["train"]) == len(viejas_train) + len(viejas_test)
-
-
-def test_el_test_nuevo_son_solo_correos_nunca_vistos(conjunto, monkeypatch):
-    viejas_train = [fila(i) for i in range(1, 11)]
-    viejas_test = [fila(i) for i in range(100, 105)]
-    nuevas = [fila(i) for i in range(200, 260)]
-    conjunto(viejas_train, viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, viejas_train + viejas_test + nuevas)
-
-    cd.nuevo_test()
-
-    datos = conjunto.leer()
-    assert {f["email_id"] for f in datos["test"]} == {f["email_id"] for f in nuevas}
+    data = dataset.read()
+    in_train = {f["email_id"] for f in data["train"]}
+    assert {f["email_id"] for f in old_test_rows} <= in_train
+    assert {f["email_id"] for f in old_train_rows} <= in_train
+    assert len(data["train"]) == len(old_train_rows) + len(old_test_rows)
 
 
-def test_ningun_correo_queda_en_las_dos_mitades(conjunto, monkeypatch):
+def test_el_test_nuevo_son_solo_correos_nunca_vistos(dataset, monkeypatch):
+    old_train_rows = [row(i) for i in range(1, 11)]
+    old_test_rows = [row(i) for i in range(100, 105)]
+    new_rows = [row(i) for i in range(200, 260)]
+    dataset(old_train_rows, old_test_rows)
+    with_labels_in_db(monkeypatch, old_train_rows + old_test_rows + new_rows)
+
+    bd.replace_test()
+
+    data = dataset.read()
+    assert {f["email_id"] for f in data["test"]} == {f["email_id"] for f in new_rows}
+
+
+def test_ningun_correo_queda_en_las_dos_mitades(dataset, monkeypatch):
     """
     EL invariante. Un correo en `train` y en `test` a la vez es el modelo
     estudiando las respuestas del examen, y el acierto sale inflado en
     silencio.
     """
-    viejas_train = [fila(i) for i in range(1, 11)]
-    viejas_test = [fila(i) for i in range(100, 105)]
-    nuevas = [fila(i) for i in range(200, 260)]
-    conjunto(viejas_train, viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, viejas_train + viejas_test + nuevas)
+    old_train_rows = [row(i) for i in range(1, 11)]
+    old_test_rows = [row(i) for i in range(100, 105)]
+    new_rows = [row(i) for i in range(200, 260)]
+    dataset(old_train_rows, old_test_rows)
+    with_labels_in_db(monkeypatch, old_train_rows + old_test_rows + new_rows)
 
-    cd.nuevo_test()
+    bd.replace_test()
 
-    datos = conjunto.leer()
-    en_train = {f["email_id"] for f in datos["train"]}
-    en_test = {f["email_id"] for f in datos["test"]}
-    assert not (en_train & en_test)
-    assert datos["total"] == len(datos["train"]) + len(datos["test"])
+    data = dataset.read()
+    in_train = {f["email_id"] for f in data["train"]}
+    in_test = {f["email_id"] for f in data["test"]}
+    assert not (in_train & in_test)
+    assert data["total"] == len(data["train"]) + len(data["test"])
 
 
-def test_una_etiqueta_anclada_no_puede_entrar_en_el_test(conjunto, monkeypatch):
+def test_una_etiqueta_anclada_no_puede_entrar_en_el_test(dataset, monkeypatch):
     """
-    Segunda línea de defensa. `extraer` ya filtra por `decidido_a_ciegas`, pero
+    Segunda línea de defensa. `extract_labels` ya filtra por `decidido_a_ciegas`, pero
     si esa consulta cambiara, el `assert` del script es lo único que queda
     entre una etiqueta contaminada y el conjunto de medir.
     """
-    conjunto([fila(i) for i in range(1, 11)], [fila(i) for i in range(100, 105)])
-    nuevas = [fila(i) for i in range(200, 260)]
-    nuevas[7]["a_ciegas"] = False
-    con_etiquetas_en_la_base(monkeypatch, nuevas)
+    dataset([row(i) for i in range(1, 11)], [row(i) for i in range(100, 105)])
+    new_rows = [row(i) for i in range(200, 260)]
+    new_rows[7]["a_ciegas"] = False
+    with_labels_in_db(monkeypatch, new_rows)
 
     with pytest.raises(AssertionError, match="anclada"):
-        cd.nuevo_test()
+        bd.replace_test()
 
 
-def test_se_planta_por_debajo_del_minimo_y_no_toca_nada(conjunto, monkeypatch):
+def test_se_planta_por_debajo_del_minimo_y_no_toca_nada(dataset, monkeypatch):
     """
     Un test de 20 correos mide con ±19 puntos: es tanto como no medir. Y
     gastaría el examen viejo a cambio de nada, que es lo irreversible.
     """
-    viejas_test = [fila(i) for i in range(100, 191)]
-    conjunto([fila(i) for i in range(1, 11)], viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, [fila(i) for i in range(200, 220)])
-    antes = conjunto.ruta.read_text(encoding="utf-8")
+    old_test_rows = [row(i) for i in range(100, 191)]
+    dataset([row(i) for i in range(1, 11)], old_test_rows)
+    with_labels_in_db(monkeypatch, [row(i) for i in range(200, 220)])
+    before = dataset.path.read_text(encoding="utf-8")
 
-    cd.nuevo_test()
+    bd.replace_test()
 
-    assert conjunto.ruta.read_text(encoding="utf-8") == antes
-
-
-def test_force_salta_el_minimo_a_sabiendas(conjunto, monkeypatch):
-    conjunto([fila(i) for i in range(1, 11)], [fila(i) for i in range(100, 105)])
-    nuevas = [fila(i) for i in range(200, 220)]
-    con_etiquetas_en_la_base(monkeypatch, nuevas)
-
-    cd.nuevo_test(forzar=True)
-
-    assert len(conjunto.leer()["test"]) == len(nuevas)
+    assert dataset.path.read_text(encoding="utf-8") == before
 
 
-def test_sin_etiquetas_nuevas_no_se_jubila_nada(conjunto, monkeypatch):
+def test_force_salta_el_minimo_a_sabiendas(dataset, monkeypatch):
+    dataset([row(i) for i in range(1, 11)], [row(i) for i in range(100, 105)])
+    new_rows = [row(i) for i in range(200, 220)]
+    with_labels_in_db(monkeypatch, new_rows)
+
+    bd.replace_test(force=True)
+
+    assert len(dataset.read()["test"]) == len(new_rows)
+
+
+def test_sin_etiquetas_nuevas_no_se_jubila_nada(dataset, monkeypatch):
     """
     El peor momento para quedarse sin examen es cuando no hay con qué
     sustituirlo.
     """
-    viejas_test = [fila(i) for i in range(100, 105)]
-    conjunto([fila(i) for i in range(1, 11)], viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, [fila(i) for i in range(1, 11)] + viejas_test)
-    antes = conjunto.ruta.read_text(encoding="utf-8")
+    old_test_rows = [row(i) for i in range(100, 105)]
+    dataset([row(i) for i in range(1, 11)], old_test_rows)
+    with_labels_in_db(monkeypatch, [row(i) for i in range(1, 11)] + old_test_rows)
+    before = dataset.path.read_text(encoding="utf-8")
 
-    cd.nuevo_test()
+    bd.replace_test()
 
-    assert conjunto.ruta.read_text(encoding="utf-8") == antes
+    assert dataset.path.read_text(encoding="utf-8") == before
 
 
-def test_la_generacion_sube_y_queda_registrada(conjunto, monkeypatch):
+def test_la_generacion_sube_y_queda_registrada(dataset, monkeypatch):
     """
     Sin el número de generación no hay forma de saber, meses después, a qué
     examen se refiere un acierto guardado. Y los aciertos de dos generaciones
     NO son comparables.
     """
-    viejas_test = [fila(i) for i in range(100, 105)]
-    conjunto([fila(i) for i in range(1, 11)], viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, [fila(i) for i in range(200, 260)])
+    old_test_rows = [row(i) for i in range(100, 105)]
+    dataset([row(i) for i in range(1, 11)], old_test_rows)
+    with_labels_in_db(monkeypatch, [row(i) for i in range(200, 260)])
 
-    cd.nuevo_test()
+    bd.replace_test()
 
-    datos = conjunto.leer()
-    assert datos["generacion_test"] == 2
-    assert datos["tests_retirados"] == [
-        {"generacion": 1, "n": len(viejas_test), "destino": "train"}
+    data = dataset.read()
+    assert data["generacion_test"] == 2
+    assert data["tests_retirados"] == [
+        {"generacion": 1, "n": len(old_test_rows), "destino": "train"}
     ]
 
 
 # ---------------------------------------------------------------------------
-# --ampliar: la operación contraria
+# --extend: la operación contraria
 # ---------------------------------------------------------------------------
 
 
-def test_ampliar_no_toca_el_test(conjunto, monkeypatch):
+def test_ampliar_no_toca_el_test(dataset, monkeypatch):
     """
     Es lo que hace comparable el resultado con el anterior: mismo examen, más
     material de estudio. Si se moviera el test, no se sabría si el modelo
     mejoró o si el examen se puso más fácil.
     """
-    viejas_test = [fila(i) for i in range(100, 105)]
-    conjunto([fila(i) for i in range(1, 11)], viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, [fila(i) for i in range(200, 230)])
+    old_test_rows = [row(i) for i in range(100, 105)]
+    dataset([row(i) for i in range(1, 11)], old_test_rows)
+    with_labels_in_db(monkeypatch, [row(i) for i in range(200, 230)])
 
-    cd.ampliar_solo_train()
+    bd.extend_train()
 
-    datos = conjunto.leer()
-    assert datos["test"] == viejas_test
-    assert len(datos["train"]) == 10 + 30
+    data = dataset.read()
+    assert data["test"] == old_test_rows
+    assert len(data["train"]) == 10 + 30
 
 
-def test_ampliar_nunca_mueve_un_correo_de_test_a_train(conjunto, monkeypatch):
+def test_ampliar_nunca_mueve_un_correo_de_test_a_train(dataset, monkeypatch):
     """
     El doble devuelve una fila de `test` disfrazada de nueva. Si el filtro por
     `email_id` fallara, el modelo entrenaría con las respuestas del examen.
     """
-    viejas_test = [fila(i) for i in range(100, 105)]
-    conjunto([fila(i) for i in range(1, 11)], viejas_test)
-    con_etiquetas_en_la_base(monkeypatch, viejas_test + [fila(200)])
+    old_test_rows = [row(i) for i in range(100, 105)]
+    dataset([row(i) for i in range(1, 11)], old_test_rows)
+    with_labels_in_db(monkeypatch, old_test_rows + [row(200)])
 
-    cd.ampliar_solo_train()
+    bd.extend_train()
 
-    datos = conjunto.leer()
-    en_train = {f["email_id"] for f in datos["train"]}
-    assert not (en_train & {f["email_id"] for f in viejas_test})
-    assert 200 in en_train
+    data = dataset.read()
+    in_train = {f["email_id"] for f in data["train"]}
+    assert not (in_train & {f["email_id"] for f in old_test_rows})
+    assert 200 in in_train
 
 
-def test_ampliar_y_nuevo_test_se_rechazan_juntos(conjunto, monkeypatch):
+def test_ampliar_y_nuevo_test_se_rechazan_juntos(dataset, monkeypatch):
     """
     Se contradicen: uno manda las etiquetas nuevas a `train`, el otro las
     reserva para medir. Ejecutar los dos gastaría el examen sin ponerle
     sustituto, y no hay forma de deshacerlo.
     """
     monkeypatch.setattr(
-        "sys.argv", ["experiment/build_dataset.py", "--ampliar", "--nuevo-test"]
+        "sys.argv", ["experiment/build_dataset.py", "--extend", "--replace-test"]
     )
 
     with pytest.raises(SystemExit, match="Elige"):
-        cd.main()
+        bd.main()
 
 
 # ---------------------------------------------------------------------------
@@ -300,28 +300,28 @@ def test_partir_deja_cada_categoria_en_las_dos_mitades():
     una categoría sobre la que no se puede afirmar nada, y con cero en `train`
     es una que el modelo no aprende.
     """
-    filas = [fila(i, "avisos") for i in range(100)]
-    filas += [fila(500 + i, "social") for i in range(8)]
-    filas += [fila(700 + i, "personal") for i in range(20)]
+    rows = [row(i, "avisos") for i in range(100)]
+    rows += [row(500 + i, "social") for i in range(8)]
+    rows += [row(700 + i, "personal") for i in range(20)]
 
-    train, test = partir_ok(filas)
+    train, test = check_split(rows)
 
-    for categoria in {"avisos", "social", "personal"}:
-        assert any(f["categoria"] == categoria for f in train), categoria
-        assert any(f["categoria"] == categoria for f in test), categoria
+    for category in {"avisos", "social", "personal"}:
+        assert any(f["categoria"] == category for f in train), category
+        assert any(f["categoria"] == category for f in test), category
 
 
 def test_partir_no_repite_ni_pierde_correos():
-    filas = [fila(i, "avisos") for i in range(50)] + [
-        fila(500 + i, "social") for i in range(9)
+    rows = [row(i, "avisos") for i in range(50)] + [
+        row(500 + i, "social") for i in range(9)
     ]
 
-    train, test = partir_ok(filas)
+    train, test = check_split(rows)
 
     ids_train = {f["email_id"] for f in train}
     ids_test = {f["email_id"] for f in test}
     assert not (ids_train & ids_test)
-    assert ids_train | ids_test == {f["email_id"] for f in filas}
+    assert ids_train | ids_test == {f["email_id"] for f in rows}
 
 
 def test_partir_es_determinista():
@@ -330,13 +330,13 @@ def test_partir_es_determinista():
     partición cambiara entre ejecuciones, el `test` de hoy tendría correos que
     ayer estaban en `train`.
     """
-    filas = [fila(i, "avisos") for i in range(40)]
+    rows = [row(i, "avisos") for i in range(40)]
 
-    assert partir_ok(filas) == partir_ok(filas)
+    assert check_split(rows) == check_split(rows)
 
 
-def partir_ok(filas: list[dict]):
-    return cd.partir([dict(f) for f in filas])
+def check_split(rows: list[dict]):
+    return bd.split([dict(f) for f in rows])
 
 
 # ---------------------------------------------------------------------------
@@ -345,7 +345,7 @@ def partir_ok(filas: list[dict]):
 
 
 def test_el_margen_de_error_baja_al_crecer_la_muestra():
-    assert cd.margen_de_error(50) > cd.margen_de_error(200) > cd.margen_de_error(800)
+    assert bd.margin_of_error(50) > bd.margin_of_error(200) > bd.margin_of_error(800)
 
 
 def test_los_margenes_citados_en_la_documentacion_son_los_que_salen():
@@ -354,6 +354,6 @@ def test_los_margenes_citados_en_la_documentacion_son_los_que_salen():
     (91 -> ±9, 200 -> ±6). Si la fórmula cambia, el razonamiento guardado deja
     de sostenerse y hay que enterarse aquí.
     """
-    assert round(cd.margen_de_error(91)) == 9
-    assert round(cd.margen_de_error(200)) == 6
-    assert cd.margen_de_error(0) == 0.0
+    assert round(bd.margin_of_error(91)) == 9
+    assert round(bd.margin_of_error(200)) == 6
+    assert bd.margin_of_error(0) == 0.0
