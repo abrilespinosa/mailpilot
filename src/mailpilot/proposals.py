@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from mailpilot.gmail_queue import encolar_etiqueta
+from mailpilot.gmail_queue import queue_label
 from mailpilot.models import (
     ActionProposal,
     AuditLog,
@@ -32,7 +32,7 @@ from mailpilot.models import (
 # ---------------------------------------------------------------------------
 
 
-def ultima_clasificacion_por_email():
+def latest_classification_per_email():
     """
     La clasificación más reciente de cada correo.
 
@@ -59,7 +59,7 @@ def ultima_clasificacion_por_email():
     )
 
 
-def generar_propuestas(session: Session, limit: int = 100) -> int:
+def generate_proposals(session: Session, limit: int = 100) -> int:
     """
     Crea propuestas pendientes a partir de las clasificaciones. Devuelve
     cuántas creó.
@@ -77,28 +77,28 @@ def generar_propuestas(session: Session, limit: int = 100) -> int:
     Por ahora solo propone CATEGORIZE. Proponer papelera llegará cuando exista
     la ejecución real y se pueda probar de punta a punta.
     """
-    con_propuesta = select(ActionProposal.email_id)
+    with_proposal = select(ActionProposal.email_id)
 
-    clasificaciones = session.scalars(
-        ultima_clasificacion_por_email()
-        .where(Classification.email_id.not_in(con_propuesta))
+    classifications = session.scalars(
+        latest_classification_per_email()
+        .where(Classification.email_id.not_in(with_proposal))
         .limit(limit)
     )
-    propuestas = [
+    proposals = [
         ActionProposal(
-            email_id=clasificacion.email_id,
+            email_id=classification.email_id,
             proposed_action=ProposedAction.CATEGORIZE,
-            category=clasificacion.category,
-            reason=clasificacion.reasoning,
-            confidence=clasificacion.confidence,
+            category=classification.category,
+            reason=classification.reasoning,
+            confidence=classification.confidence,
         )
-        for clasificacion in clasificaciones
+        for classification in classifications
     ]
-    return _guardar_propuestas(session, propuestas, "proposals_generated")
+    return _save_proposals(session, proposals, "proposals_generated")
 
 
-def crear_propuestas_en_blanco(
-    session: Session, limit: int = 50, solo: set[str] | None = None
+def create_blank_proposals(
+    session: Session, limit: int = 50, only: set[str] | None = None
 ) -> int:
     """
     Crea propuestas SIN categoría, para que la usuaria etiquete desde cero.
@@ -114,10 +114,10 @@ def crear_propuestas_en_blanco(
     es el dato: `category IS NULL` marca para siempre las etiquetas que son
     100 % humanas, sin ninguna propuesta que las haya podido anclar.
 
-    `solo` limita la búsqueda a esos ids de Gmail. Lo usa «Cargar correos» para
+    `only` limita la búsqueda a esos ids de Gmail. Lo usa «Cargar correos» para
     preparar los recién llegados sin sacar a la lista los que están apartados.
 
-    Reutiliza toda la maquinaria que ya existe: los chips, `decidir_propuesta`,
+    Reutiliza toda la maquinaria que ya existe: los chips, `decide_proposal`,
     el audit log y la cola de pendientes funcionan igual. En la pantalla, como
     ningún chip queda marcado como "lo que dijo el modelo", cada clic entra por
     `modify` y guarda la elección en `final_category`.
@@ -125,36 +125,36 @@ def crear_propuestas_en_blanco(
     Se saltan los correos que están en la papelera: ya se decidió sobre ellos,
     y preguntarlo otra vez es hacer perder el tiempo (ADR 002).
     """
-    con_propuesta = select(ActionProposal.email_id)
+    with_proposal = select(ActionProposal.email_id)
 
-    consulta = select(Email).where(Email.id.not_in(con_propuesta), ~Email.en_papelera)
-    if solo is not None:
-        consulta = consulta.where(Email.gmail_message_id.in_(solo))
+    query = select(Email).where(Email.id.not_in(with_proposal), ~Email.en_papelera)
+    if only is not None:
+        query = query.where(Email.gmail_message_id.in_(only))
 
-    correos = session.scalars(
-        consulta.order_by(Email.received_at.desc()).limit(limit)
+    emails = session.scalars(
+        query.order_by(Email.received_at.desc()).limit(limit)
     )
-    propuestas = [
+    proposals = [
         ActionProposal(
-            email_id=correo.id,
+            email_id=email.id,
             proposed_action=ProposedAction.CATEGORIZE,
             category=None,
         )
-        for correo in correos
+        for email in emails
     ]
-    return _guardar_propuestas(session, propuestas, "blank_proposals_created")
+    return _save_proposals(session, proposals, "blank_proposals_created")
 
 
-def _guardar_propuestas(
-    session: Session, propuestas: list[ActionProposal], evento: str
+def _save_proposals(
+    session: Session, proposals: list[ActionProposal], event: str
 ) -> int:
     """Guarda las propuestas nuevas, lo apunta en el audit log y las cuenta."""
-    session.add_all(propuestas)
-    if propuestas:
-        session.add(AuditLog(event_type=evento, detail={"count": len(propuestas)}))
+    session.add_all(proposals)
+    if proposals:
+        session.add(AuditLog(event_type=event, detail={"count": len(proposals)}))
     session.commit()
 
-    return len(propuestas)
+    return len(proposals)
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +162,7 @@ def _guardar_propuestas(
 # ---------------------------------------------------------------------------
 
 
-def propuestas_pendientes(
+def pending_proposals(
     session: Session, limit: int | None = 50, offset: int = 0
 ) -> list[ActionProposal]:
     """
@@ -182,7 +182,7 @@ def propuestas_pendientes(
     propuesta tampoco se decidía, la página nunca pasaba a los siguientes 20 y
     al recargar salían los mismos.
     """
-    pedidos_tirar = select(GmailAction.email_id).where(
+    trash_requested = select(GmailAction.email_id).where(
         GmailAction.action == GmailActionType.MOVE_TO_TRASH,
         GmailAction.status == GmailActionStatus.PENDING,
     )
@@ -194,7 +194,7 @@ def propuestas_pendientes(
             .where(
                 ActionProposal.status == ProposalStatus.PENDING,
                 ~Email.en_papelera,
-                Email.id.not_in(pedidos_tirar),
+                Email.id.not_in(trash_requested),
             )
             .order_by(Email.received_at.desc())
             .limit(limit)
@@ -205,10 +205,10 @@ def propuestas_pendientes(
 
 # Decididas cuyo correo NO está en la papelera. Lo usan la lista y su total,
 # para que los dos cuenten exactamente lo mismo.
-ES_CLASIFICADA = (ActionProposal.status != ProposalStatus.PENDING, ~Email.en_papelera)
+IS_CLASSIFIED = (ActionProposal.status != ProposalStatus.PENDING, ~Email.en_papelera)
 
 
-def propuestas_clasificadas(
+def classified_proposals(
     session: Session, limit: int = 20, offset: int = 0
 ) -> list[ActionProposal]:
     """
@@ -223,7 +223,7 @@ def propuestas_clasificadas(
         session.scalars(
             select(ActionProposal)
             .join(Email)
-            .where(*ES_CLASIFICADA)
+            .where(*IS_CLASSIFIED)
             .order_by(ActionProposal.decided_at.desc(), ActionProposal.id.desc())
             .limit(limit)
             .offset(offset)
@@ -231,13 +231,13 @@ def propuestas_clasificadas(
     )
 
 
-def contar_clasificadas(session: Session) -> int:
+def count_classified(session: Session) -> int:
     """Cuántas propuestas clasificadas hay en total, para paginar."""
     return session.scalar(
         select(func.count())
         .select_from(ActionProposal)
         .join(Email)
-        .where(*ES_CLASIFICADA)
+        .where(*IS_CLASSIFIED)
     )
 
 
@@ -246,19 +246,19 @@ def contar_clasificadas(session: Session) -> int:
 # ---------------------------------------------------------------------------
 
 
-class PropuestaYaDecidida(Exception):
+class ProposalAlreadyDecided(Exception):
     """Se intentó decidir una propuesta que ya no está pendiente."""
 
 
-class PropuestaNoDecidida(Exception):
+class ProposalNotDecided(Exception):
     """Se intentó rectificar una propuesta que todavía está pendiente."""
 
 
-def decidir_propuesta(
+def decide_proposal(
     session: Session,
     proposal_id: int,
     decision: ProposalStatus,
-    categoria_elegida: Category | None = None,
+    chosen_category: Category | None = None,
     decidido_a_ciegas: bool | None = None,
 ) -> ActionProposal:
     """
@@ -276,65 +276,65 @@ def decidir_propuesta(
     vez de cambiar en silencio. Sin eso, dos pestañas abiertas podrían
     sobrescribirse la una a la otra sin que nadie se entere.
     """
-    propuesta = _buscar(session, proposal_id)
+    proposal = _get_proposal(session, proposal_id)
 
-    if propuesta.status is not ProposalStatus.PENDING:
-        raise PropuestaYaDecidida(
+    if proposal.status is not ProposalStatus.PENDING:
+        raise ProposalAlreadyDecided(
             f"La propuesta {proposal_id} ya está en estado "
-            f"'{propuesta.status.value}'"
+            f"'{proposal.status.value}'"
         )
 
-    if decision is ProposalStatus.MODIFIED and categoria_elegida is None:
+    if decision is ProposalStatus.MODIFIED and chosen_category is None:
         raise ValueError("Modificar requiere indicar la categoría elegida")
 
     if decision is ProposalStatus.APPROVED:
-        final = propuesta.category
+        final = proposal.category
     elif decision is ProposalStatus.MODIFIED:
-        final = categoria_elegida
+        final = chosen_category
     else:
         final = None
 
-    _aplicar_decision(session, propuesta, decision, final)
+    _apply_decision(session, proposal, decision, final)
 
     # None significa "no consta" y se deja como estaba: quien no lo informe no
     # debe poder convertir en anclada una etiqueta que no lo es.
     if decidido_a_ciegas is not None:
-        propuesta.decidido_a_ciegas = decidido_a_ciegas
+        proposal.decidido_a_ciegas = decidido_a_ciegas
 
     # Sin propuesta del modelo no hay acierto que medir: la etiqueta es 100 %
     # humana. Sin este caso, `None == Category.X` daría False y contaría como
     # fallo del modelo un correo sobre el que el modelo nunca opinó.
-    acierto = None
-    if propuesta.category and final:
-        acierto = propuesta.category == final
+    hit = None
+    if proposal.category and final:
+        hit = proposal.category == final
 
     session.add(
         AuditLog(
-            action_proposal_id=propuesta.id,
-            email_id=propuesta.email_id,
+            action_proposal_id=proposal.id,
+            email_id=proposal.email_id,
             event_type=f"proposal_{decision.value}",
             detail={
-                "propuesta": propuesta.category,
+                "propuesta": proposal.category,
                 "elegida": final,
-                "acierto": acierto,
-                "a_ciegas": propuesta.decidido_a_ciegas,
+                "acierto": hit,
+                "a_ciegas": proposal.decidido_a_ciegas,
             },
         )
     )
     session.commit()
 
-    return propuesta
+    return proposal
 
 
-def rectificar_decision(
+def rectify_decision(
     session: Session,
     proposal_id: int,
-    categoria_elegida: Category | None,
+    chosen_category: Category | None,
 ) -> ActionProposal:
     """
     Cambia una decisión YA TOMADA. Para cuando el clic fue el equivocado.
 
-    Es un camino distinto de `decidir_propuesta` a propósito, no una versión
+    Es un camino distinto de `decide_proposal` a propósito, no una versión
     relajada. Aquella se niega a decidir dos veces (409) para que dos pestañas
     abiertas no se pisen en silencio; esto es lo contrario: alguien vuelve a
     propósito sobre algo que ya miró. Mezclar las dos cosas convertiría el 409
@@ -350,69 +350,69 @@ def rectificar_decision(
     de estas filas, así que sin el registro, rectificar hoy haría irreproducible
     una medición de ayer.
     """
-    propuesta = _buscar(session, proposal_id)
+    proposal = _get_proposal(session, proposal_id)
 
-    if propuesta.status is ProposalStatus.PENDING:
-        raise PropuestaNoDecidida(
+    if proposal.status is ProposalStatus.PENDING:
+        raise ProposalNotDecided(
             f"La propuesta {proposal_id} está pendiente: decídela primero"
         )
 
-    if categoria_elegida is None:
-        estado = ProposalStatus.REJECTED
-    elif categoria_elegida == propuesta.category:
-        estado = ProposalStatus.APPROVED
+    if chosen_category is None:
+        status = ProposalStatus.REJECTED
+    elif chosen_category == proposal.category:
+        status = ProposalStatus.APPROVED
     else:
-        estado = ProposalStatus.MODIFIED
+        status = ProposalStatus.MODIFIED
 
-    anterior = propuesta.final_category
-    _aplicar_decision(session, propuesta, estado, categoria_elegida)
+    previous = proposal.final_category
+    _apply_decision(session, proposal, status, chosen_category)
 
     session.add(
         AuditLog(
-            action_proposal_id=propuesta.id,
-            email_id=propuesta.email_id,
+            action_proposal_id=proposal.id,
+            email_id=proposal.email_id,
             event_type="proposal_rectified",
             detail={
-                "propuesta": propuesta.category,
-                "antes": anterior,
-                "ahora": categoria_elegida,
+                "propuesta": proposal.category,
+                "antes": previous,
+                "ahora": chosen_category,
             },
         )
     )
     session.commit()
 
-    return propuesta
+    return proposal
 
 
-def _buscar(session: Session, proposal_id: int) -> ActionProposal:
-    propuesta = session.get(ActionProposal, proposal_id)
-    if propuesta is None:
+def _get_proposal(session: Session, proposal_id: int) -> ActionProposal:
+    proposal = session.get(ActionProposal, proposal_id)
+    if proposal is None:
         raise LookupError(f"No existe la propuesta {proposal_id}")
-    return propuesta
+    return proposal
 
 
-def _aplicar_decision(
+def _apply_decision(
     session: Session,
-    propuesta: ActionProposal,
-    estado: ProposalStatus,
+    proposal: ActionProposal,
+    status: ProposalStatus,
     final: Category | None,
 ) -> None:
     """
     Lo que tienen en común decidir y rectificar: apuntar la decisión y pedir la
     etiqueta. No hace commit; lo hace quien llama, junto con su audit log.
     """
-    propuesta.status = estado
-    propuesta.final_category = final
-    propuesta.decided_at = datetime.now(timezone.utc)
+    proposal.status = status
+    proposal.final_category = final
+    proposal.decided_at = datetime.now(timezone.utc)
 
     # Aceptar o corregir una categoría es pedir que se etiquete en Gmail:
     # `categorize` era justo la acción propuesta. Rechazar no encola nada,
     # porque rechazar significa "no apliques nada".
     #
-    # Al rectificar, si ya se aplicó la etiqueta anterior, `aplicar_etiqueta`
+    # Al rectificar, si ya se aplicó la etiqueta anterior, `apply_label`
     # la quita al poner esta, así que el correo no acaba con dos.
     if final is not None:
-        encolar_etiqueta(session, propuesta)
+        queue_label(session, proposal)
 
 
 # ---------------------------------------------------------------------------
@@ -420,11 +420,11 @@ def _aplicar_decision(
 # ---------------------------------------------------------------------------
 
 
-def estadisticas(session: Session) -> dict:
+def decision_stats(session: Session) -> dict:
     """
     Resumen de lo decidido hasta ahora, para la cabecera del dashboard.
 
-    `acierto` es el porcentaje de veces que la usuaria aceptó lo que propuso el
+    `accuracy` es el porcentaje de veces que la usuaria aceptó lo que propuso el
     modelo, contando solo aprobadas y corregidas: las rechazadas no dicen si la
     categoría era buena o mala, así que no entran en el cálculo.
 
@@ -433,18 +433,18 @@ def estadisticas(session: Session) -> dict:
     usuaria le apeteció revisar, que no son una muestra representativa. Sirve
     para ver la tendencia, no para presumir.
     """
-    conteo = dict(
+    counts = dict(
         session.execute(
             select(ActionProposal.status, func.count()).group_by(ActionProposal.status)
         ).all()
     )
-    aprobadas = conteo.get(ProposalStatus.APPROVED, 0)
-    corregidas = conteo.get(ProposalStatus.MODIFIED, 0)
-    con_categoria = aprobadas + corregidas
+    approved = counts.get(ProposalStatus.APPROVED, 0)
+    corrected = counts.get(ProposalStatus.MODIFIED, 0)
+    with_category = approved + corrected
 
     return {
-        "aprobadas": aprobadas,
-        "corregidas": corregidas,
-        "rechazadas": conteo.get(ProposalStatus.REJECTED, 0),
-        "acierto": aprobadas / con_categoria if con_categoria else None,
+        "approved": approved,
+        "corrected": corrected,
+        "rejected": counts.get(ProposalStatus.REJECTED, 0),
+        "accuracy": approved / with_category if with_category else None,
     }

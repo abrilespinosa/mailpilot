@@ -48,7 +48,7 @@ class DecisionIn(BaseModel):
     #
     # Lo manda el navegador porque es el único que sabe en qué modo se estaba
     # mirando la página. El servidor no puede deducirlo: la misma propuesta se
-    # puede decidir desde `/` (ciego) o desde `/?ciego=0`.
+    # puede decidir desde `/` (ciego) o desde `/?blind=0`.
     #
     # Por defecto None ("no consta") y no False, para que un cliente que no
     # mande el campo no acabe marcando etiquetas como ancladas sin serlo.
@@ -58,26 +58,26 @@ class DecisionIn(BaseModel):
 class ActionOut(BaseModel):
     """Respuesta al PEDIR una acción. Nada ha pasado en Gmail todavía."""
 
-    pedida: bool
-    accion: str
+    requested: bool
+    action: str
 
 
 class ExecutionOut(BaseModel):
     """Resultado de ejecutar acciones contra Gmail. Aquí sí ha pasado algo."""
 
-    ejecutadas: int
-    fallidas: int
-    pendientes: int
+    executed: int
+    failed: int
+    pending: int
 
     # La tanda se cortó porque Gmail pidió esperar. Lo que quedaba sigue
     # pendiente: no se ha perdido nada, solo hay que volver a llamar más tarde.
     # Sin este dato el bucle del dashboard reintentaría en el acto y
     # convertiría un límite de ritmo en un castigo más largo.
-    frenado: bool = False
+    throttled: bool = False
 
 
 class SyncOut(BaseModel):
     """Resultado de sincronizar con la papelera de Gmail. No mueve nada."""
 
-    marcados: int
-    rescatados: int
+    marked: int
+    restored: int

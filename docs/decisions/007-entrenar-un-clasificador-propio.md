@@ -83,7 +83,7 @@ propuesta"). Las filas anteriores a la columna no lo saben, y eso hay que poder
 expresarlo sin inventarse el dato.
 
 **`category IS NULL` marca las etiquetas 100 % humanas.** Las propuestas en
-blanco reutilizan toda la maquinaria existente —los chips, `decidir_propuesta`,
+blanco reutilizan toda la maquinaria existente —los chips, `decide_proposal`,
 el audit log— sin interfaz nueva: como ningún chip queda marcado como propuesta
 del modelo, cada clic entra por `modify`.
 

@@ -20,14 +20,14 @@ from mailpilot.models import (
 )
 
 
-def _buscar_pendiente(
-    session: Session, email_id: int, accion: GmailActionType
+def _find_pending(
+    session: Session, email_id: int, action: GmailActionType
 ) -> GmailAction | None:
     """La petición de este tipo que aún no se ha aplicado, si la hay."""
     return session.scalar(
         select(GmailAction).where(
             GmailAction.email_id == email_id,
-            GmailAction.action == accion,
+            GmailAction.action == action,
             GmailAction.status == GmailActionStatus.PENDING,
         )
     )
@@ -38,7 +38,7 @@ def _buscar_pendiente(
 # ---------------------------------------------------------------------------
 
 
-def encolar_etiqueta(session: Session, propuesta: ActionProposal) -> None:
+def queue_label(session: Session, proposal: ActionProposal) -> None:
     """
     Deja pedida la etiqueta que corresponde a la decisión de la usuaria.
 
@@ -50,26 +50,26 @@ def encolar_etiqueta(session: Session, propuesta: ActionProposal) -> None:
     encolar otra: lo que importa es la categoría final, y esa se lee de la
     propuesta en el momento de ejecutar.
     """
-    pendiente = _buscar_pendiente(
-        session, propuesta.email_id, GmailActionType.APPLY_LABEL
+    pending = _find_pending(
+        session, proposal.email_id, GmailActionType.APPLY_LABEL
     )
-    if pendiente is not None:
-        pendiente.action_proposal_id = propuesta.id
+    if pending is not None:
+        pending.action_proposal_id = proposal.id
         return
 
     session.add(
         GmailAction(
-            email_id=propuesta.email_id,
+            email_id=proposal.email_id,
             action=GmailActionType.APPLY_LABEL,
-            action_proposal_id=propuesta.id,
+            action_proposal_id=proposal.id,
         )
     )
 
 
-def encolar_accion(
+def queue_action(
     session: Session,
     email_id: int,
-    accion: GmailActionType,
+    action: GmailActionType,
     proposal_id: int | None = None,
 ) -> GmailAction | None:
     """
@@ -84,38 +84,38 @@ def encolar_accion(
     usuaria, y el índice único parcial ya impide el duplicado en la base de
     datos. Aquí solo evitamos el golpe.
     """
-    if _buscar_pendiente(session, email_id, accion) is not None:
+    if _find_pending(session, email_id, action) is not None:
         return None
 
-    fila = GmailAction(
-        email_id=email_id, action=accion, action_proposal_id=proposal_id
+    row = GmailAction(
+        email_id=email_id, action=action, action_proposal_id=proposal_id
     )
-    session.add(fila)
+    session.add(row)
     session.add(
         AuditLog(
             email_id=email_id,
             action_proposal_id=proposal_id,
             event_type="gmail_action_requested",
-            detail={"accion": accion.value},
+            detail={"accion": action.value},
         )
     )
     session.commit()
 
-    return fila
+    return row
 
 
-def cancelar_papelera(session: Session, email_id: int) -> bool:
+def cancel_trash_request(session: Session, email_id: int) -> bool:
     """
     Retira una petición de papelera que TODAVÍA NO se ha ejecutado.
 
     Devuelve True si había algo que cancelar.
 
-    NO es lo mismo que `pedir_recuperacion`, y la diferencia es el momento:
+    NO es lo mismo que `queue_restore`, y la diferencia es el momento:
 
-        cancelar_papelera   la papelera aún no ha pasado -> se borra la fila,
-                            Gmail no se entera de nada
-        pedir_recuperacion  el correo YA está en la papelera -> hay que pedirle
-                            a Gmail que lo saque, y eso es otra acción
+        cancel_trash_request   la papelera aún no ha pasado -> se borra la fila,
+                               Gmail no se entera de nada
+        queue_restore          el correo YA está en la papelera -> hay que
+                               pedirle a Gmail que lo saque, y eso es otra acción
 
     Por eso solo toca filas `pending`. Una acción ya ejecutada es historia y no
     se reescribe: si se borrara, la base diría que nunca se tiró un correo que
@@ -126,23 +126,23 @@ def cancelar_papelera(session: Session, email_id: int) -> bool:
     correo, que además es una acción más cara. Un gesto destructivo sin
     deshacer inmediato invita a no usarlo, y entonces la bandeja no se vacía.
     """
-    pendiente = _buscar_pendiente(session, email_id, GmailActionType.MOVE_TO_TRASH)
-    if pendiente is None:
+    pending = _find_pending(session, email_id, GmailActionType.MOVE_TO_TRASH)
+    if pending is None:
         return False
 
-    session.delete(pendiente)
+    session.delete(pending)
     session.add(
         AuditLog(
             email_id=email_id,
             event_type="trash_request_cancelled",
-            detail={"gmail_action_id": pendiente.id},
+            detail={"gmail_action_id": pending.id},
         )
     )
     session.commit()
     return True
 
 
-def pedir_recuperacion(session: Session, email_id: int) -> bool:
+def queue_restore(session: Session, email_id: int) -> bool:
     """
     Pide sacar un correo de la papelera Y devolverle su categoría.
 
@@ -168,33 +168,33 @@ def pedir_recuperacion(session: Session, email_id: int) -> bool:
 
     Devuelve False si ya estaba pedida.
     """
-    if _buscar_pendiente(session, email_id, GmailActionType.RESTORE_FROM_TRASH):
+    if _find_pending(session, email_id, GmailActionType.RESTORE_FROM_TRASH):
         return False
 
-    decidida = session.scalars(
+    decided = session.scalars(
         select(ActionProposal).where(
             ActionProposal.email_id == email_id,
             ActionProposal.final_category.is_not(None),
         )
     ).first()
 
-    if decidida is not None and not _ya_etiquetado(session, email_id):
-        encolar_accion(session, email_id, GmailActionType.APPLY_LABEL, decidida.id)
+    if decided is not None and not _already_labelled(session, email_id):
+        queue_action(session, email_id, GmailActionType.APPLY_LABEL, decided.id)
 
-    encolar_accion(session, email_id, GmailActionType.RESTORE_FROM_TRASH)
+    queue_action(session, email_id, GmailActionType.RESTORE_FROM_TRASH)
     return True
 
 
-def _ya_etiquetado(session: Session, email_id: int) -> bool:
+def _already_labelled(session: Session, email_id: int) -> bool:
     """¿Se le ha puesto ya alguna vez una etiqueta nuestra en Gmail?"""
-    etiquetado = session.scalars(
+    labelled = session.scalars(
         select(GmailAction).where(
             GmailAction.email_id == email_id,
             GmailAction.action == GmailActionType.APPLY_LABEL,
             GmailAction.status == GmailActionStatus.EXECUTED,
         )
     ).first()
-    return etiquetado is not None
+    return labelled is not None
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +202,7 @@ def _ya_etiquetado(session: Session, email_id: int) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def acciones_pendientes(session: Session, limit: int = 50) -> list[GmailAction]:
+def pending_actions(session: Session, limit: int = 50) -> list[GmailAction]:
     """Acciones pedidas y todavía sin ejecutar, en el orden en que se pidieron."""
     return list(
         session.scalars(
@@ -214,7 +214,7 @@ def acciones_pendientes(session: Session, limit: int = 50) -> list[GmailAction]:
     )
 
 
-def contar_pendientes(session: Session) -> int:
+def count_pending_actions(session: Session) -> int:
     """Cuántas acciones esperan a que se pulse "Aplicar en Gmail"."""
     return session.scalar(
         select(func.count())
@@ -223,28 +223,28 @@ def contar_pendientes(session: Session) -> int:
     )
 
 
-def contar_acciones(session: Session) -> dict:
+def count_actions(session: Session) -> dict:
     """Lo que el dashboard avisa sobre la cola: lo que espera y lo que falló."""
     # Los fallos se avisan hasta que la usuaria descarta el correo. La fila
     # `failed` no se toca nunca (es histórico), así que sin este filtro el aviso
     # se quedaría en la pantalla para siempre.
-    descartados = select(ActionProposal.email_id).where(
+    discarded = select(ActionProposal.email_id).where(
         ActionProposal.status == ProposalStatus.REJECTED
     )
-    fallos = session.scalars(
+    failures = session.scalars(
         select(GmailAction).where(
             GmailAction.status == GmailActionStatus.FAILED,
-            GmailAction.email_id.not_in(descartados),
+            GmailAction.email_id.not_in(discarded),
         )
     ).all()
 
     # Un 404 significa que el correo ya no existe en Gmail, normalmente porque
     # lleva más de 30 días en la papelera. Se cuenta aparte porque tiene una
     # salida clara (descartarlo) y los demás fallos no.
-    no_existen = [f for f in fallos if "HttpError 404" in f.detail.get("error", "")]
+    missing = [f for f in failures if "HttpError 404" in f.detail.get("error", "")]
 
     return {
-        "pendientes": contar_pendientes(session),
-        "ya_no_existen": len({fallo.email_id for fallo in no_existen}),
-        "fallidas": len(fallos) - len(no_existen),
+        "pending": count_pending_actions(session),
+        "missing": len({failure.email_id for failure in missing}),
+        "failed": len(failures) - len(missing),
     }

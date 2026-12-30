@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 
 from mailpilot.db import SessionLocal
 from mailpilot.models import ActionProposal, Email, ProposalStatus
-from mailpilot.proposals import crear_propuestas_en_blanco
+from mailpilot.proposals import create_blank_proposals
 
 
 def main() -> None:
@@ -30,15 +30,15 @@ def main() -> None:
     args = parser.parse_args()
 
     with SessionLocal() as session:
-        pendientes_antes = session.scalar(
+        pending_before = session.scalar(
             select(func.count())
             .select_from(ActionProposal)
             .where(ActionProposal.status == ProposalStatus.PENDING)
         )
 
-        creadas = crear_propuestas_en_blanco(session, limit=args.limit)
+        created = create_blank_proposals(session, limit=args.limit)
 
-        sin_tocar = session.scalar(
+        untouched = session.scalar(
             select(func.count())
             .select_from(Email)
             .where(
@@ -47,9 +47,9 @@ def main() -> None:
             )
         )
 
-    print(f"Propuestas en blanco creadas: {creadas}")
-    print(f"Pendientes de etiquetar ahora: {pendientes_antes + creadas}")
-    print(f"Correos aún sin preparar:      {sin_tocar}")
+    print(f"Propuestas en blanco creadas: {created}")
+    print(f"Pendientes de etiquetar ahora: {pending_before + created}")
+    print(f"Correos aún sin preparar:      {untouched}")
     print("\nEtiqueta en http://localhost:8000/")
     print("Cada decisión queda marcada como tomada a ciegas.")
 

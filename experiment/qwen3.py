@@ -35,7 +35,7 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b")
 
 # Un modelo de 8B en local tarda unos segundos por correo. 120 s es margen de
 # sobra; si se agota, algo va mal y es mejor fallar que colgarse.
-TIMEOUT_SEGUNDOS = 120
+TIMEOUT_SECONDS = 120
 
 
 class ClassificationResult(BaseModel):
@@ -315,7 +315,7 @@ class OllamaClient:
         self,
         base_url: str = OLLAMA_URL,
         model: str = OLLAMA_MODEL,
-        timeout: int = TIMEOUT_SEGUNDOS,
+        timeout: int = TIMEOUT_SECONDS,
     ):
         self.base_url = base_url.rstrip("/")
         self.model = model

@@ -44,12 +44,12 @@ no has leído) o `STARRED` (borrando tus destacados).
 Así que la regla no se abre: se estrecha y se hace explícita.
 
 ```python
-QUITABLES = NUESTRAS_ETIQUETAS | {"INBOX"}
+REMOVABLE_LABELS = OUR_LABELS | {"INBOX"}
 ```
 
 Y sobre todo, **la lista deja de construirla quien llama**. Antes `ejecutar`
-filtraba el catálogo y le pasaba los ids a `aplicar_etiqueta`; ahora el filtro
-vive dentro de `aplicar_etiqueta`, que es el único sitio que compone
+filtraba el catálogo y le pasaba los ids a `apply_label`; ahora el filtro
+vive dentro de `apply_label`, que es el único sitio que compone
 `removeLabelIds`. Por construcción no hay forma de colar nada que no esté en el
 conjunto cerrado, en vez de confiar en que cada llamada lo haga bien.
 
@@ -91,7 +91,7 @@ Auditar qué le pasó a un correo no debe depender de leerse el código.
 
 ### Recuperar tiene que ganar sobre archivar
 
-`pedir_recuperacion` encola `restore_from_trash` **y** `apply_label`. Como
+`queue_restore` encola `restore_from_trash` **y** `apply_label`. Como
 `apply_label` ahora quita INBOX, ejecutarlas en ese orden sacaría el correo de
 la papelera para archivarlo acto seguido: el gesto de la usuaria deshecho por
 un efecto secundario.

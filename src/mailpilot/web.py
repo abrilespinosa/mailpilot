@@ -9,7 +9,7 @@ El dashboard es un cliente más de la API, no un camino privilegiado.
 
 El motivo es que las reglas del proyecto -- una decisión por propuesta, nunca
 sobrescribir lo que dijo el modelo, dejar registro de auditoría -- viven en un
-único sitio, `propuestas.decidir_propuesta`. Si el dashboard escribiera por su
+único sitio, `proposals.decide_proposal`. Si el dashboard escribiera por su
 cuenta, habría dos caminos que mantener sincronizados y uno de ellos acabaría
 olvidándose de una regla.
 
@@ -24,16 +24,16 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from mailpilot.gmail_queue import contar_acciones
-from mailpilot.emails import contar_en_papelera, emails_en_papelera
+from mailpilot.gmail_queue import count_actions
+from mailpilot.emails import count_trashed, trashed_emails
 from mailpilot.db import get_session
-from mailpilot.gmail_actions import nombre_de_etiqueta
+from mailpilot.gmail_actions import label_name
 from mailpilot.models import Category
 from mailpilot.proposals import (
-    contar_clasificadas,
-    estadisticas,
-    propuestas_clasificadas,
-    propuestas_pendientes,
+    count_classified,
+    decision_stats,
+    classified_proposals,
+    pending_proposals,
 )
 
 router = APIRouter(tags=["dashboard"])
@@ -45,27 +45,27 @@ STATIC_DIR = Path(__file__).parent / "static"
 # ejecuta. Ver la nota larga en templates/dashboard.html.
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-# `{{ categoria|nombre }}` en la plantilla: "tramites" se enseña "Trámites". Es
+# `{{ category|label }}` en la plantilla: "tramites" se enseña "Trámites". Es
 # el mismo nombre que lleva la etiqueta en Gmail, así que sale del mismo sitio.
-templates.env.filters["nombre"] = nombre_de_etiqueta
+templates.env.filters["label"] = label_name
 
 
-def _pintar(request: Request, session: Session, vista: str, **propio):
+def _render(request: Request, session: Session, view: str, **extra):
     """
     Pinta dashboard.html, la misma plantilla para las tres pestañas.
 
-    Aquí va lo que comparten; `propio` es lo que cambia en cada una: qué lista
+    Aquí va lo que comparten; `extra` es lo que cambia en cada una: qué lista
     enseña, cuántas hay y por cuál empieza.
     """
-    contexto = {
-        "vista": vista,
-        "ciego": False,
-        "categorias": list(Category),
-        "stats": estadisticas(session),
-        "acciones": contar_acciones(session),
+    context = {
+        "view": view,
+        "blind": False,
+        "categories": list(Category),
+        "stats": decision_stats(session),
+        "actions": count_actions(session),
     }
     return templates.TemplateResponse(
-        request=request, name="dashboard.html", context=contexto | propio
+        request=request, name="dashboard.html", context=context | extra
     )
 
 
@@ -74,9 +74,9 @@ def dashboard(
     request: Request,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0, description="Desde qué puesto de la cola empezar."),
-    ciego: bool = Query(
+    blind: bool = Query(
         True,
-        description="Oculta lo que propuso el modelo. Por defecto sí; `?ciego=0` lo enseña.",
+        description="Oculta lo que propuso el modelo. Por defecto sí; `?blind=0` lo enseña.",
     ),
     session: Session = Depends(get_session),
 ):
@@ -90,9 +90,9 @@ def dashboard(
 
     MODO CIEGO, Y ES EL COMPORTAMIENTO POR DEFECTO: oculta la categoría
     propuesta y la explicación del modelo, dejando solo el correo y los diez
-    botones. Para ver lo que opinó el modelo hay que pedirlo: `?ciego=0`.
+    botones. Para ver lo que opinó el modelo hay que pedirlo: `?blind=0`.
 
-    El defecto estaba al revés y se demostró que no funciona. Con `?ciego=1`
+    El defecto estaba al revés y se demostró que no funciona. Con `?blind=1`
     como opción, basta con teclear la URL sin el parámetro, o pulsar una
     pestaña —los enlaces no lo arrastran— para acabar etiquetando anclada sin
     enterarte. El primer lote medido con el prompt v7 se perdió así: 80 correos
@@ -123,22 +123,22 @@ def dashboard(
     # salga de la MISMA consulta que la lista. Contarlas aparte daba otro
     # número: incluía los correos que ya habías pedido tirar.
     # ponytail: carga todas las filas; con decenas de miles, un COUNT propio.
-    todas = propuestas_pendientes(session, limit=None)
+    all_proposals = pending_proposals(session, limit=None)
 
-    return _pintar(
+    return _render(
         request,
         session,
-        "pendientes",
-        propuestas=todas[offset : offset + limit],
-        total=len(todas),
+        "pending",
+        proposals=all_proposals[offset : offset + limit],
+        total=len(all_proposals),
         offset=offset,
         limit=limit,
-        ciego=ciego,
+        blind=blind,
     )
 
 
 @router.get("/clasificados", response_class=HTMLResponse, include_in_schema=False)
-def clasificados(
+def classified(
     request: Request,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -159,19 +159,19 @@ def clasificados(
     Tiene paginación de verdad, a diferencia de la lista de pendientes: estas
     no desaparecen al tocarlas, así que la lista solo crece.
     """
-    return _pintar(
+    return _render(
         request,
         session,
-        "clasificados",
-        propuestas=propuestas_clasificadas(session, limit, offset),
-        total=contar_clasificadas(session),
+        "classified",
+        proposals=classified_proposals(session, limit, offset),
+        total=count_classified(session),
         offset=offset,
         limit=limit,
     )
 
 
 @router.get("/papelera", response_class=HTMLResponse, include_in_schema=False)
-def papelera(
+def trash(
     request: Request,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -189,12 +189,12 @@ def papelera(
     la papelera por defecto—, así que su fila se queda con datos viejos y solo
     la sincronización se entera. De ahí el botón.
     """
-    return _pintar(
+    return _render(
         request,
         session,
-        "papelera",
-        papelera=emails_en_papelera(session, limit, offset),
-        total=contar_en_papelera(session),
+        "trash",
+        trash=trashed_emails(session, limit, offset),
+        total=count_trashed(session),
         offset=offset,
         limit=limit,
     )

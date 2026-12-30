@@ -22,11 +22,11 @@ import pytest
 from mailpilot import auth
 from mailpilot.models import GmailActionType
 
-CODIGO = Path(__file__).resolve().parents[1] / "src" / "mailpilot"
+SOURCE_FILES = Path(__file__).resolve().parents[1] / "src" / "mailpilot"
 
 
-def modulos():
-    return sorted(CODIGO.rglob("*.py"))
+def modules():
+    return sorted(SOURCE_FILES.rglob("*.py"))
 
 
 # ---------------------------------------------------------------------------
@@ -53,10 +53,10 @@ def test_las_acciones_posibles_son_exactamente_estas():
     }
 
 
-@pytest.mark.parametrize("prohibido", ["send", "delete", "forward", "reply", "draft"])
-def test_el_enum_no_contiene_acciones_prohibidas(prohibido):
-    for accion in GmailActionType:
-        assert prohibido not in accion.value
+@pytest.mark.parametrize("forbidden", ["send", "delete", "forward", "reply", "draft"])
+def test_el_enum_no_contiene_acciones_prohibidas(forbidden):
+    for action in GmailActionType:
+        assert forbidden not in action.value
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ def test_no_pedimos_scopes_de_envio():
 # Llamadas de la Gmail API que este proyecto no debe contener nunca. Se buscan
 # como texto en el código fuente: es tosco, pero es lo que detecta el caso que
 # importa, alguien escribiendo la llamada en cualquier módulo.
-PROHIBIDAS = {
+FORBIDDEN = {
     r"\.send\s*\(": "enviar correo",
     r"\.drafts\s*\(": "crear borradores",
     r"messages\(\)\s*\.\s*delete": "borrado permanente",
@@ -111,31 +111,31 @@ def test_ningun_modulo_llama_a_enviar_ni_a_borrar():
     este test: es una decisión de producto que se discute, se escribe en un ADR
     y entonces se cambia aquí a propósito.
     """
-    encontrados = []
+    found = []
 
-    for modulo in modulos():
-        fuente = modulo.read_text()
-        for patron, que_es in PROHIBIDAS.items():
-            for linea_n, linea in enumerate(fuente.splitlines(), 1):
+    for module in modules():
+        source = module.read_text()
+        for pattern, what in FORBIDDEN.items():
+            for line_number, line in enumerate(source.splitlines(), 1):
                 # Los comentarios y docstrings hablan de estas llamadas
                 # precisamente para explicar por qué no están.
-                if linea.lstrip().startswith("#"):
+                if line.lstrip().startswith("#"):
                     continue
-                if re.search(patron, linea):
-                    encontrados.append(f"{modulo.name}:{linea_n} {que_es}: {linea.strip()}")
+                if re.search(pattern, line):
+                    found.append(f"{module.name}:{line_number} {what}: {line.strip()}")
 
-    assert not encontrados, "Llamadas prohibidas a Gmail:\n" + "\n".join(encontrados)
+    assert not found, "Llamadas prohibidas a Gmail:\n" + "\n".join(found)
 
 
 # Llamadas que SÍ existen, pero solo pueden vivir en un módulo.
-ESCRITURAS = {
+WRITE_CALLS = {
     r"\.modify\s*\(": "modificar etiquetas de un mensaje",
     r"\.trash\s*\(": "mover a papelera",
     r"\.untrash\s*\(": "sacar de la papelera",
     r"labels\(\)\s*\.\s*create": "crear una etiqueta",
 }
 
-MODULO_AUTORIZADO = "gmail_actions.py"
+AUTHORIZED_MODULE = "gmail_actions.py"
 
 
 def test_solo_un_modulo_escribe_en_gmail():
@@ -150,18 +150,18 @@ def test_solo_un_modulo_escribe_en_gmail():
     `credentials/`: una frontera estrecha y vigilada vale más que muchas
     reglas repartidas.
     """
-    intrusos = []
+    intruders = []
 
-    for modulo in modulos():
-        if modulo.name == MODULO_AUTORIZADO:
+    for module in modules():
+        if module.name == AUTHORIZED_MODULE:
             continue
-        for linea_n, linea in enumerate(modulo.read_text().splitlines(), 1):
-            if linea.lstrip().startswith("#"):
+        for line_number, line in enumerate(module.read_text().splitlines(), 1):
+            if line.lstrip().startswith("#"):
                 continue
-            for patron, que_es in ESCRITURAS.items():
-                if re.search(patron, linea):
-                    intrusos.append(f"{modulo.name}:{linea_n} {que_es}")
+            for pattern, what in WRITE_CALLS.items():
+                if re.search(pattern, line):
+                    intruders.append(f"{module.name}:{line_number} {what}")
 
-    assert not intrusos, (
-        f"Solo {MODULO_AUTORIZADO} puede escribir en Gmail:\n" + "\n".join(intrusos)
+    assert not intruders, (
+        f"Solo {AUTHORIZED_MODULE} puede escribir en Gmail:\n" + "\n".join(intruders)
     )

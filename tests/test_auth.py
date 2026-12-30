@@ -18,20 +18,20 @@ READONLY = "https://www.googleapis.com/auth/gmail.readonly"
 @pytest.fixture
 def token(tmp_path, monkeypatch):
     """Sustituye el token del proyecto por uno de mentira en un directorio temporal."""
-    ruta = tmp_path / "token.json"
-    monkeypatch.setattr(auth, "TOKEN_PATH", ruta)
+    path = tmp_path / "token.json"
+    monkeypatch.setattr(auth, "TOKEN_PATH", path)
     monkeypatch.setattr(auth, "SCOPES", [MODIFY])
-    return ruta
+    return path
 
 
-def escribir(ruta, scopes):
-    ruta.write_text(json.dumps({"token": "x", "refresh_token": "y", "scopes": scopes}))
+def write(path, scopes):
+    path.write_text(json.dumps({"token": "x", "refresh_token": "y", "scopes": scopes}))
 
 
 def test_un_token_con_los_scopes_pedidos_vale(token):
-    escribir(token, [MODIFY])
+    write(token, [MODIFY])
 
-    assert auth._token_tiene_los_scopes() is True
+    assert auth._token_has_scopes() is True
 
 
 def test_un_token_de_solo_lectura_no_vale_para_escribir(token):
@@ -46,27 +46,27 @@ def test_un_token_de_solo_lectura_no_vale_para_escribir(token):
     El resultado era un `invalid_scope` al refrescar, o un 403 al escribir muy
     lejos de la causa. Hay que leer el JSON a mano.
     """
-    escribir(token, [READONLY])
+    write(token, [READONLY])
 
-    assert auth._token_tiene_los_scopes() is False
+    assert auth._token_has_scopes() is False
 
 
 def test_sobran_scopes_pero_estan_los_necesarios(token):
     """Tener de más no estorba: se comprueba que estén los que pedimos."""
-    escribir(token, [MODIFY, READONLY])
+    write(token, [MODIFY, READONLY])
 
-    assert auth._token_tiene_los_scopes() is True
+    assert auth._token_has_scopes() is True
 
 
 def test_sin_token_no_vale(token):
-    assert auth._token_tiene_los_scopes() is False
+    assert auth._token_has_scopes() is False
 
 
 def test_un_token_corrupto_no_revienta(token):
     """Ante un archivo ilegible, reautenticar es mejor que propagar el error."""
     token.write_text("{ esto no es json")
 
-    assert auth._token_tiene_los_scopes() is False
+    assert auth._token_has_scopes() is False
 
 
 def test_el_scope_pedido_no_permite_borrado_permanente():

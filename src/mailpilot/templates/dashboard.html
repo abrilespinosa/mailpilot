@@ -50,9 +50,9 @@
     </h1>
 
     <nav class="pestanas">
-      <a href="/" class="{% if vista == 'pendientes' %}activa{% endif %}">Pendientes</a>
-      <a href="/clasificados" class="{% if vista == 'clasificados' %}activa{% endif %}">Clasificado</a>
-      <a href="/papelera" class="{% if vista == 'papelera' %}activa{% endif %}">Papelera</a>
+      <a href="/" class="{% if view == 'pending' %}activa{% endif %}">Pendientes</a>
+      <a href="/clasificados" class="{% if view == 'classified' %}activa{% endif %}">Clasificado</a>
+      <a href="/papelera" class="{% if view == 'trash' %}activa{% endif %}">Papelera</a>
     </nav>
 
     <button class="boton" id="cargar">Cargar correos</button>
@@ -65,8 +65,8 @@
 
   <div class="titular">
     <h2 id="titulo">
-      {%- if vista == 'clasificados' %}Clasificado
-      {%- elif vista == 'papelera' %}Papelera
+      {%- if view == 'classified' %}Clasificado
+      {%- elif view == 'trash' %}Papelera
       {%- elif total == 0 %}Todo clasificado
       {%- elif total == 1 %}Queda 1 correo
       {%- else %}Quedan {{ total }} correos
@@ -74,41 +74,41 @@
     </h2>
     {# Solo si hay algo que ocultar: en las propuestas en blanco ningún modelo
        ha opinado. #}
-    {% if ciego and propuestas|selectattr("category")|list %}
+    {% if blind and proposals|selectattr("category")|list %}
       <p class="modo-ciego">
         Modo ciego: la propuesta del modelo está oculta.
-        <a href="/?ciego=0" title="Si la miras, lo que decidas deja de servir para medir al modelo">Verla</a>
+        <a href="/?blind=0" title="Si la miras, lo que decidas deja de servir para medir al modelo">Verla</a>
       </p>
     {% endif %}
   </div>
 
-  {% if acciones.fallidas %}
+  {% if actions.failed %}
     <p class="nota fallo">
-      {{ acciones.fallidas }} {{ 'acción no se pudo' if acciones.fallidas == 1 else 'acciones no se pudieron' }}
+      {{ actions.failed }} {{ 'acción no se pudo' if actions.failed == 1 else 'acciones no se pudieron' }}
       aplicar en Gmail. El motivo está en la tabla <code>gmail_actions</code>.
     </p>
   {% endif %}
 
-  {% if acciones.ya_no_existen %}
+  {% if actions.missing %}
     <p class="nota fallo">
-      {{ acciones.ya_no_existen }} {{ 'correo ya no está' if acciones.ya_no_existen == 1 else 'correos ya no están' }}
+      {{ actions.missing }} {{ 'correo ya no está' if actions.missing == 1 else 'correos ya no están' }}
       en Gmail. Ábrelos y pulsa «Descartar propuesta» para quitarlos de la lista.
     </p>
   {% endif %}
 
   {# En modo ciego el acierto acumulado tampoco se enseña: ver cómo sube o
      baja mientras etiquetas es otra forma de anclaje, más lenta pero igual. #}
-  {% if not ciego and vista != 'papelera' %}
+  {% if not blind and view != 'trash' %}
     <p class="stats">
-      <b>{{ stats.aprobadas }}</b> aprobadas, <b>{{ stats.corregidas }}</b> corregidas,
-      <b>{{ stats.rechazadas }}</b> descartadas.
-      {% if stats.acierto is not none %}
-        <b>{{ "%.0f"|format(stats.acierto * 100) }} %</b> de acierto real.
+      <b>{{ stats.approved }}</b> aprobadas, <b>{{ stats.corrected }}</b> corregidas,
+      <b>{{ stats.rejected }}</b> descartadas.
+      {% if stats.accuracy is not none %}
+        <b>{{ "%.0f"|format(stats.accuracy * 100) }} %</b> de acierto real.
       {% endif %}
     </p>
   {% endif %}
 
-  {% if vista == 'papelera' %}
+  {% if view == 'trash' %}
     <div class="nota">
       <span>
         Lo que está hoy en la papelera de Gmail: lo que tiró MailPilot y lo que
@@ -117,39 +117,39 @@
       <button class="boton" id="sincronizar">Sincronizar con Gmail</button>
     </div>
 
-    {% if not papelera %}
+    {% if not trash %}
       <p class="vacio">La papelera está vacía, o falta sincronizar con Gmail.</p>
     {% else %}
       <div class="lista">
-      {% for correo in papelera %}
-        {% set tuya = correo.proposals[0].final_category if correo.proposals else none %}
+      {% for email in trash %}
+        {% set yours = email.proposals[0].final_category if email.proposals else none %}
         <article class="propuesta">
           <details name="correo">
             <summary>
               <span class="quien">
-                <span class="asunto">{{ correo.subject }}</span>
-                <span class="remitente">{{ correo.sender }}</span>
+                <span class="asunto">{{ email.subject }}</span>
+                <span class="remitente">{{ email.sender }}</span>
               </span>
-              <span class="estado">{{ correo.received_at.strftime("%d/%m/%Y") }}</span>
+              <span class="estado">{{ email.received_at.strftime("%d/%m/%Y") }}</span>
             </summary>
             <div class="cuerpo-tarjeta">
-              <p class="extracto">{{ correo.snippet }}</p>
+              <p class="extracto">{{ email.snippet }}</p>
               <p class="veredicto">
-                {% if tuya %}
-                  Estaba clasificado como <b>{{ tuya|nombre|lower }}</b>,
+                {% if yours %}
+                  Estaba clasificado como <b>{{ yours|label|lower }}</b>,
                   y esa clasificación se conserva para medir al modelo.
                 {% else %}
                   Sin clasificar.
                 {% endif %}
                 Si lo recuperas, vuelve
-                {%- if "INBOX" in (correo.raw_labels or []) %} a Recibidos{% else %} sin archivar{% endif %}
-                {%- if tuya %}, con su etiqueta <b>{{ tuya|nombre }}</b>{% endif %}.
+                {%- if "INBOX" in (email.raw_labels or []) %} a Recibidos{% else %} sin archivar{% endif %}
+                {%- if yours %}, con su etiqueta <b>{{ yours|label }}</b>{% endif %}.
               </p>
             </div>
           </details>
           <div class="papelera-fila">
             <button class="boton" data-recuperar="1"
-                    data-email-id="{{ correo.id }}">Recuperar</button>
+                    data-email-id="{{ email.id }}">Recuperar</button>
           </div>
         </article>
       {% endfor %}
@@ -159,16 +159,16 @@
         {% if offset > 0 %}
           <a href="/papelera?offset={{ offset - limit }}&limit={{ limit }}">Anteriores</a>
         {% endif %}
-        <span>{{ offset + 1 }}–{{ offset + papelera|length }} de {{ total }}</span>
+        <span>{{ offset + 1 }}–{{ offset + trash|length }} de {{ total }}</span>
         {% if offset + limit < total %}
           <a href="/papelera?offset={{ offset + limit }}&limit={{ limit }}">Siguientes</a>
         {% endif %}
       </p>
     {% endif %}
 
-  {% elif not propuestas %}
+  {% elif not proposals %}
     <p class="vacio">
-      {% if vista == 'clasificados' %}
+      {% if view == 'classified' %}
         Todavía no has clasificado nada.
       {% else %}
         No hay nada pendiente.<br>
@@ -177,28 +177,28 @@
     </p>
   {% else %}
     <div class="lista">
-    {% for p in propuestas %}
+    {% for p in proposals %}
       {# El chip resaltado NO es el mismo en las dos vistas: en pendientes es
          lo que propone el modelo, en revisadas es lo que elegiste tú. `marcada`
          resuelve eso una vez en lugar de repetir el condicional. #}
-      {% set marcada = p.final_category if vista == 'clasificados' else p.category %}
+      {% set highlighted = p.final_category if view == 'classified' else p.category %}
 
       {# data-id es lo único que necesita el JavaScript: el resto de la
          decisión (qué se puede hacer, qué se guarda) lo aplica el servidor. #}
       <article class="propuesta" data-id="{{ p.id }}" data-email-id="{{ p.email_id }}"
-               {% if vista == 'clasificados' %}data-rectificar="1"{% endif %}>
+               {% if view == 'classified' %}data-rectificar="1"{% endif %}>
         {# <details> pliega y despliega sin JavaScript. Como todos llevan el
            mismo `name`, el navegador solo deja uno abierto a la vez. En
            pendientes el primero llega ya abierto, listo para decidir. #}
-        <details name="correo" {% if vista == 'pendientes' and loop.first %}open{% endif %}>
+        <details name="correo" {% if view == 'pending' and loop.first %}open{% endif %}>
         <summary>
           <span class="quien">
             <span class="asunto">{{ p.email.subject }}</span>
             <span class="remitente">{{ p.email.sender }}</span>
           </span>
           <span class="estado">
-            {% if vista == 'clasificados' %}
-              <span class="etiqueta puesta">{{ p.final_category|nombre if p.final_category else 'Descartado' }}</span>
+            {% if view == 'classified' %}
+              <span class="etiqueta puesta">{{ p.final_category|label if p.final_category else 'Descartado' }}</span>
             {% else %}
               <span class="etiqueta">{{ p.email.received_at.strftime("%d/%m/%Y") }}</span>
             {% endif %}
@@ -213,7 +213,7 @@
            innerHTML — es texto que escribe un desconocido. #}
         <pre class="cuerpo" hidden></pre>
 
-        {% if p.reason and not ciego %}
+        {% if p.reason and not blind %}
           <p class="razon">
             <b>El modelo dice:</b> {{ p.reason }}
             {% if p.confidence is not none %}
@@ -224,17 +224,17 @@
 
         {# `p.category` vacía significa que el modelo no opinó: son las
            etiquetas puestas a mano, sin propuesta que comparar. #}
-        {% if vista == 'clasificados' %}
+        {% if view == 'classified' %}
           <p class="veredicto {% if p.category and p.final_category and p.category != p.final_category %}corregida{% endif %}">
             {% if not p.category %}
               Decidido por ti: el modelo no opinó.
             {% elif not p.final_category %}
-              Descartada. El modelo proponía <b>{{ p.category|nombre|lower }}</b>.
+              Descartada. El modelo proponía <b>{{ p.category|label|lower }}</b>.
             {% elif p.category == p.final_category %}
-              Le diste la razón: <b>{{ p.final_category|nombre|lower }}</b>.
+              Le diste la razón: <b>{{ p.final_category|label|lower }}</b>.
             {% else %}
-              El modelo dijo <b>{{ p.category|nombre|lower }}</b>, tú elegiste
-              <b>{{ p.final_category|nombre|lower }}</b>.
+              El modelo dijo <b>{{ p.category|label|lower }}</b>, tú elegiste
+              <b>{{ p.final_category|label|lower }}</b>.
             {% endif %}
           </p>
         {% endif %}
@@ -244,11 +244,11 @@
              necesita saber si tu clic es "aprobar" o "corregir" para llamar al
              endpoint correcto. Lo que se oculta es la PISTA VISUAL: ni el
              resaltado, ni el ✓, ni la explicación. #}
-          {% for categoria in categorias %}
-            <button class="chip {% if categoria == marcada and not ciego %}propuesta-actual{% endif %}"
-                    data-categoria="{{ categoria.value }}"
-                    {% if categoria == p.category %}data-propuesta="1"{% endif %}>
-              {{ categoria|nombre }}
+          {% for category in categories %}
+            <button class="chip {% if category == highlighted and not blind %}propuesta-actual{% endif %}"
+                    data-categoria="{{ category.value }}"
+                    {% if category == p.category %}data-propuesta="1"{% endif %}>
+              {{ category|label }}
             </button>
           {% endfor %}
         </div>
@@ -281,17 +281,17 @@
     {% endfor %}
     </div>
 
-    {% if vista == 'clasificados' %}
+    {% if view == 'classified' %}
       <p class="paginacion">
         {% if offset > 0 %}
           <a href="/clasificados?offset={{ offset - limit }}&limit={{ limit }}">Anteriores</a>
         {% endif %}
-        <span>{{ offset + 1 }}–{{ offset + propuestas|length }} de {{ total }}</span>
+        <span>{{ offset + 1 }}–{{ offset + proposals|length }} de {{ total }}</span>
         {% if offset + limit < total %}
           <a href="/clasificados?offset={{ offset + limit }}&limit={{ limit }}">Siguientes</a>
         {% endif %}
       </p>
-    {% elif total > propuestas|length %}
+    {% elif total > proposals|length %}
       <!-- Aparece solo cuando no queda nada por resolver en la pantalla. Es un
            botón y no una recarga automática a propósito: recargar sola te
            quitaría de delante tarjetas que quizá ibas a corregir. -->
@@ -310,12 +310,12 @@
 <footer class="barra-gmail">
   <div class="ancho">
     <span id="espera">
-      {%- if acciones.pendientes %}Tienes acciones esperando: <b>{{ acciones.pendientes }}</b>.
+      {%- if actions.pending %}Tienes acciones esperando: <b>{{ actions.pending }}</b>.
       Todavía <b>no</b> ha cambiado nada en Gmail.
       {%- else %}No hay nada que aplicar en Gmail.
       {%- endif -%}
     </span>
-    <button class="ejecutar" id="ejecutar" {% if not acciones.pendientes %}disabled{% endif %}>Aplicar en Gmail</button>
+    <button class="ejecutar" id="ejecutar" {% if not actions.pending %}disabled{% endif %}>Aplicar en Gmail</button>
   </div>
 </footer>
 </body>

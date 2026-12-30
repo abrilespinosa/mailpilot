@@ -47,14 +47,14 @@ from mailpilot.db import SessionLocal
 from mailpilot.gmail import fetch_body, get_service
 from mailpilot.models import Email
 
-RAIZ = Path(__file__).resolve().parents[1]
-DATASET = RAIZ / "experiment" / "data" / "dataset.json"
-CUERPOS = RAIZ / "experiment" / "data" / "bodies.json"
+ROOT = Path(__file__).resolve().parents[1]
+DATASET_PATH = ROOT / "experiment" / "data" / "dataset.json"
+BODIES_PATH = ROOT / "experiment" / "data" / "bodies.json"
 
 # Los primeros caracteres bastan y sobran. El principio del correo es donde
 # está lo que decide —"haz clic para verificar" frente a "esto es lo que puedes
 # hacer"—, y el resto son pies de página y avisos legales iguales en todos.
-MAXIMO = 1500
+MAX_LABELS = 1500
 
 
 def main() -> None:
@@ -62,52 +62,52 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="vuelve a pedirlos todos")
     args = parser.parse_args()
 
-    if not DATASET.exists():
+    if not DATASET_PATH.exists():
         raise SystemExit("Falta el conjunto. Ejecuta: python experiment/build_dataset.py")
 
-    datos = json.loads(DATASET.read_text(encoding="utf-8"))
-    ids = [f["email_id"] for f in datos["train"] + datos["test"]]
+    data = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
+    ids = [f["email_id"] for f in data["train"] + data["test"]]
 
     cache: dict[str, str] = {}
-    if CUERPOS.exists() and not args.force:
-        cache = json.loads(CUERPOS.read_text(encoding="utf-8"))
+    if BODIES_PATH.exists() and not args.force:
+        cache = json.loads(BODIES_PATH.read_text(encoding="utf-8"))
         print(f"Ya había {len(cache)} cuerpos guardados.")
 
-    faltan = [i for i in ids if str(i) not in cache]
-    if not faltan:
+    missing = [i for i in ids if str(i) not in cache]
+    if not missing:
         print("No falta ninguno.")
         return
 
-    print(f"Pidiendo {len(faltan)} cuerpos a Gmail…")
-    servicio = get_service()
-    fallos = 0
+    print(f"Pidiendo {len(missing)} cuerpos a Gmail…")
+    service = get_service()
+    failures = 0
 
     with SessionLocal() as session:
-        for numero, email_id in enumerate(faltan, start=1):
-            correo = session.get(Email, email_id)
-            if correo is None:
+        for number, email_id in enumerate(missing, start=1):
+            email = session.get(Email, email_id)
+            if email is None:
                 continue
             try:
-                cache[str(email_id)] = fetch_body(servicio, correo.gmail_message_id)[:MAXIMO]
+                cache[str(email_id)] = fetch_body(service, email.gmail_message_id)[:MAX_LABELS]
             except Exception:
                 # Un correo borrado a mano en Gmail ya no está. Se guarda vacío
                 # para no volver a pedirlo en cada ejecución.
                 cache[str(email_id)] = ""
-                fallos += 1
+                failures += 1
 
-            if numero % 50 == 0:
-                print(f"  {numero}/{len(faltan)}…")
+            if number % 50 == 0:
+                print(f"  {number}/{len(missing)}…")
 
             # Guardado incremental: si se corta a la mitad, no se pierde lo
             # traído. Son 559 llamadas de red y cortarse es normal.
-            if numero % 100 == 0:
-                CUERPOS.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+            if number % 100 == 0:
+                BODIES_PATH.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
 
-    CUERPOS.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    BODIES_PATH.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
 
-    vacios = sum(1 for v in cache.values() if not v)
-    print(f"\nGuardados {len(cache)} cuerpos en {CUERPOS.name}")
-    print(f"  vacíos o no recuperables: {vacios}   fallos: {fallos}")
+    empty = sum(1 for v in cache.values() if not v)
+    print(f"\nGuardados {len(cache)} cuerpos en {BODIES_PATH.name}")
+    print(f"  vacíos o no recuperables: {empty}   fallos: {failures}")
     print(f"  media de caracteres: {sum(len(v) for v in cache.values()) // max(len(cache),1)}")
     print("\nNo se ha escrito nada en PostgreSQL. El archivo está gitignored.")
 
