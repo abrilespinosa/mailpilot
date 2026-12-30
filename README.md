@@ -1,10 +1,8 @@
 <h1 align="center">
   <picture>
-    <source srcset="src/mailpilot/static/logo-dark.svg" media="(prefers-color-scheme: dark)">
-    <img src="src/mailpilot/static/logo.svg" alt="" width="64">
+    <source srcset="src/mailpilot/static/wordmark-dark.svg" media="(prefers-color-scheme: dark)">
+    <img src="src/mailpilot/static/wordmark.svg" alt="MailPilot" width="300">
   </picture>
-  <br>
-  MailPilot
 </h1>
 
 <p align="center">
